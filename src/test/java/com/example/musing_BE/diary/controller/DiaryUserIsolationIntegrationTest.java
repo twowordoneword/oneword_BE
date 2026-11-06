@@ -19,7 +19,6 @@ import java.util.UUID;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -52,11 +51,10 @@ class DiaryUserIsolationIntegrationTest {
     }
 
     @Test
-    @DisplayName("다른 사용자는 같은 날짜 일기를 조회/수정/삭제할 수 없다")
+    @DisplayName("다른 사용자는 같은 날짜 일기를 조회/삭제할 수 없다")
     void cannotReadWriteDeleteOtherUsersDiary() throws Exception {
         LocalDate date = LocalDate.of(2026, 8, 20);
         String createBody = diaryBody(date, "A의 일기");
-        String updateBody = diaryBody(date, "B가 바꾸려는 제목");
 
         mvc.perform(post("/api/v1/diaries")
                         .header("Authorization", userAToken)
@@ -69,13 +67,6 @@ class DiaryUserIsolationIntegrationTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("DIARY_NOT_FOUND"));
 
-        mvc.perform(put("/api/v1/diaries/{date}", date)
-                        .header("Authorization", userBToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(updateBody))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.error.code").value("DIARY_NOT_FOUND"));
-
         mvc.perform(delete("/api/v1/diaries/{date}", date)
                         .header("Authorization", userBToken))
                 .andExpect(status().isNotFound())
@@ -84,7 +75,7 @@ class DiaryUserIsolationIntegrationTest {
         mvc.perform(get("/api/v1/diaries/{date}", date)
                         .header("Authorization", userAToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.title").value("A의 일기"));
+                .andExpect(jsonPath("$.data.todayTrack.name").value("A의 일기"));
     }
 
     @Test
@@ -110,7 +101,9 @@ class DiaryUserIsolationIntegrationTest {
                         .queryParam("month", "2026-08"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.days.length()").value(1))
-                .andExpect(jsonPath("$.data.days[0].date").value("2026-08-21"));
+                .andExpect(jsonPath("$.data.days[0].date").value("2026-08-21"))
+                .andExpect(jsonPath("$.data.days[0].hasDiary").doesNotExist())
+                .andExpect(jsonPath("$.data.days[0].mood").doesNotExist());
 
         mvc.perform(get("/api/v1/diaries")
                         .header("Authorization", userBToken)
@@ -123,25 +116,25 @@ class DiaryUserIsolationIntegrationTest {
                         .header("Authorization", userAToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.totalDiaries").value(1))
-                .andExpect(jsonPath("$.data.totalMusic").value(0))
+                .andExpect(jsonPath("$.data.totalMusic").value(1))
                 .andExpect(jsonPath("$.data.currentStreak").value(0))
                 .andExpect(jsonPath("$.data.todayWritten").value(false))
-                .andExpect(jsonPath("$.data.topMood").value("평온"));
+                .andExpect(jsonPath("$.data.topMood").doesNotExist());
 
         mvc.perform(get("/api/v1/stats")
                         .header("Authorization", userBToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.totalDiaries").value(1))
-                .andExpect(jsonPath("$.data.totalMusic").value(0))
+                .andExpect(jsonPath("$.data.totalMusic").value(1))
                 .andExpect(jsonPath("$.data.currentStreak").value(0))
                 .andExpect(jsonPath("$.data.todayWritten").value(false))
-                .andExpect(jsonPath("$.data.topMood").value("평온"));
+                .andExpect(jsonPath("$.data.topMood").doesNotExist());
     }
 
-    private String diaryBody(LocalDate date, String title) {
+    private String diaryBody(LocalDate date, String trackName) {
         return """
-                {"date":"%s","title":"%s","body":"body","mood":"평온","weather":"바람"}
-                """.formatted(date, title);
+                {"date":"%s","todayTrack":{"name":"%s","artist":"가수"}}
+                """.formatted(date, trackName);
     }
 
     private String bearer(Long userId) {

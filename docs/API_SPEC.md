@@ -51,7 +51,7 @@ Spring Boot 백엔드(`musing_BE`)용 REST API 명세. 프론트(Flutter) 핸드
 | `provider` | `kakao` `naver` `google` `apple` |
 | `track role` | `MY` `RECOMMENDED` |
 
-> `mood`/`weather`는 **한글 문자열 그대로** 주고받습니다(추천 태그 매핑 키).
+> `mood`/`weather`는 **추천 요청(3장)에만** 쓰며 한글 문자열 그대로 주고받습니다(추천 태그 매핑 키). 서버에 저장하지 않습니다.
 
 ### 0.5 공통 모델 — TrackInfo
 
@@ -176,12 +176,10 @@ Spring Boot 백엔드(`musing_BE`)용 REST API 명세. 프론트(Flutter) 핸드
     "days": [
       {
         "date": "2026-08-02",
-        "hasDiary": true,
-        "hasMusic": true,
-        "coverArtworkUrl": "https://...600x600.jpg", // MY 우선, 없으면 RECOMMENDED, 둘 다 없으면 null
-        "mood": "기쁨"
+        "hasMusic": true,                            // 직접 고른 곡(MY)이 있는지
+        "coverArtworkUrl": "https://...600x600.jpg" // MY 우선, 없으면 RECOMMENDED
       },
-      { "date": "2026-08-03", "hasDiary": false, "hasMusic": true, "coverArtworkUrl": "https://...", "mood": null }
+      { "date": "2026-08-03", "hasMusic": false, "coverArtworkUrl": "https://..." }
     ]
   }
 }
@@ -198,10 +196,6 @@ Spring Boot 백엔드(`musing_BE`)용 REST API 명세. 프론트(Flutter) 핸드
   "data": {
     "id": 101,
     "date": "2026-08-02",
-    "title": "여름의 끝",
-    "body": "오늘은 바람이 선선했다.",
-    "mood": "평온",
-    "weather": "바람",
     "myTrack": { "id": 12, "name": "밤편지", "artist": "아이유", "album": "밤편지", "artworkUrl": "...", "previewUrl": "..." },
     "todayTrack": { "id": 33, "name": "Through the Night", "artist": "IU", "album": "...", "artworkUrl": "...", "previewUrl": "..." },
     "createdAt": "2026-08-02T21:10:00Z",
@@ -218,21 +212,19 @@ Spring Boot 백엔드(`musing_BE`)용 REST API 명세. 프론트(Flutter) 핸드
 ```jsonc
 {
   "date": "2026-08-02",       // 필수
-  "title": "여름의 끝",         // 선택
-  "body": "오늘은 바람이...",    // 선택
-  "mood": "평온",              // 필수 (8종)
-  "weather": "바람",           // 필수 (5종)
   "myTrack": {                // 선택 — 사용자가 고른 곡
     "name": "밤편지", "artist": "아이유", "album": "밤편지",
     "artworkUrl": "...", "previewUrl": "..."
   },
-  "todayTrack": { "name": "...", "artist": "..." } // 선택 — 추천 결과를 함께 저장
+  "todayTrack": { "name": "...", "artist": "..." } // 필수 — 기록은 추천곡을 받을 때 생긴다
 }
 ```
-**Response 201** — 2.2와 동일한 상세 객체. 같은 날짜 존재 시 **409** `DIARY_ALREADY_EXISTS`.
+**Response 201** — 2.2와 동일한 상세 객체. `todayTrack`이 없으면 **400** `VALIDATION_ERROR`, 같은 날짜 존재 시 **409** `DIARY_ALREADY_EXISTS`.
 
-### 2.4 일기 수정
-`PUT /api/v1/diaries/{date}`  · 인증 필요 — 2.3과 동일 바디(부분 수정 시 PATCH 아닌 전체 교체). **200** 상세 반환.
+> 기분·날씨·한마디는 기기에만 저장합니다. 요청에 넣어도 서버는 읽지 않습니다.
+
+### 2.4 일기 수정 (제거됨)
+저장된 곡은 고치지 않는 정책이라 `PUT /api/v1/diaries/{date}`를 없앴습니다. 호출하면 **405** `METHOD_NOT_ALLOWED`.
 
 ### 2.5 일기 삭제
 `DELETE /api/v1/diaries/{date}`  · 인증 필요 — **204**. 연결된 `diary_track`도 함께 삭제.
@@ -259,8 +251,7 @@ Spring Boot 백엔드(`musing_BE`)용 REST API 명세. 프론트(Flutter) 핸드
         "date": "2026-08-03",
         "name": "밤편지", "artist": "아이유", "album": "밤편지",
         "artworkUrl": "https://...", "previewUrl": "https://...",
-        "role": "MY",              // MY | RECOMMENDED
-        "mood": "평온"              // 그날 일기의 기분
+        "role": "MY"               // MY | RECOMMENDED
       }
     ],
     "nextCursor": "2026-08-03:41"  // 마지막 페이지면 null
@@ -348,8 +339,7 @@ Spring Boot 백엔드(`musing_BE`)용 REST API 명세. 프론트(Flutter) 핸드
     "totalDiaries": 10,       // 전체 일기 수
     "totalMusic": 14,         // 기록에 담긴 곡 수 (MY + RECOMMENDED)
     "currentStreak": 3,       // 연속 작성 일수
-    "todayWritten": false,    // 오늘 일기 작성 여부
-    "topMood": "평온"          // 최다 기분(선택)
+    "todayWritten": false     // 오늘 일기 작성 여부
   }
 }
 ```
@@ -360,7 +350,6 @@ Spring Boot 백엔드(`musing_BE`)용 REST API 명세. 프론트(Flutter) 핸드
 - 집계 범위는 **전체 기간**(all-time)이며 `month` 쿼리 파라미터는 받지 않는다.
 - `todayWritten` 및 `currentStreak`의 날짜 기준은 **KST(Asia/Seoul)** 이다.
 - `currentStreak`는 최신 작성일이 오늘 또는 어제일 때만 시작되며, 월 경계를 넘어도 날짜가 연속이면 이어서 계산한다.
-- `topMood`는 일기가 없으면 `null` 이고, 최다 빈도 동률이면 기분 코드(한글) **가나다 오름차순**으로 1개를 선택한다.
 
 ---
 

@@ -2,9 +2,7 @@ package com.example.musing_BE.diary.service;
 
 import com.example.musing_BE.common.exception.BusinessException;
 import com.example.musing_BE.common.exception.ErrorCode;
-import com.example.musing_BE.diary.domain.Mood;
-import com.example.musing_BE.diary.domain.Weather;
-import com.example.musing_BE.diary.dto.DiaryUpsertRequest;
+import com.example.musing_BE.diary.dto.DiaryCreateRequest;
 import com.example.musing_BE.diary.dto.TrackDto;
 import com.example.musing_BE.user.entity.User;
 import com.example.musing_BE.diary.repository.DiaryRepository;
@@ -46,8 +44,8 @@ class DiaryServiceTest {
     private final LocalDate TODAY = LocalDate.now(ZoneId.of("Asia/Seoul"));
     private final LocalDate PAST = LocalDate.of(2020, 1, 1);
 
-    private DiaryUpsertRequest req(LocalDate date) {
-        return new DiaryUpsertRequest(date, "제목", "본문", Mood.JOY, Weather.SUNNY, null, null);
+    private DiaryCreateRequest req(LocalDate date) {
+        return new DiaryCreateRequest(date, null, new TrackDto(null, "밤편지", "아이유", null, null, null));
     }
 
     /**
@@ -66,11 +64,7 @@ class DiaryServiceTest {
                 .name("밤편지").artist("아이유").build());
         given(diaryRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
 
-        DiaryUpsertRequest request = new DiaryUpsertRequest(
-                PAST, "제목", "본문", Mood.JOY, Weather.SUNNY,
-                new TrackDto(null, "밤편지", "아이유", null, null, null), null);
-
-        assertThat(diaryService.create(request)).isNotNull();
+        assertThat(diaryService.create(req(PAST))).isNotNull();
         verify(trackResolver, times(1)).resolveId(any(TrackDto.class));
     }
 
@@ -103,17 +97,5 @@ class DiaryServiceTest {
         assertThatThrownBy(() -> diaryService.getByDate(PAST))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.DIARY_NOT_FOUND));
-    }
-
-    @Test
-    @DisplayName("수정 시 경로 날짜와 바디 날짜가 다르면 VALIDATION_ERROR")
-    void 수정_날짜불일치_400() {
-        given(currentUserProvider.getCurrentUserId()).willReturn(1L);
-        LocalDate pathDate = LocalDate.of(2020, 1, 1);
-        DiaryUpsertRequest bodyReq = req(LocalDate.of(2020, 1, 2)); // 다른 날짜
-
-        assertThatThrownBy(() -> diaryService.update(pathDate, bodyReq))
-                .isInstanceOfSatisfying(BusinessException.class,
-                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.VALIDATION_ERROR));
     }
 }

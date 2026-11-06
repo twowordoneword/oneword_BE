@@ -4,7 +4,7 @@ import com.example.musing_BE.common.exception.BusinessException;
 import com.example.musing_BE.common.exception.ErrorCode;
 import com.example.musing_BE.diary.domain.TrackRole;
 import com.example.musing_BE.diary.dto.DiaryDetailResponse;
-import com.example.musing_BE.diary.dto.DiaryUpsertRequest;
+import com.example.musing_BE.diary.dto.DiaryCreateRequest;
 import com.example.musing_BE.diary.dto.MonthlyDiaryResponse;
 import com.example.musing_BE.diary.dto.TrackDto;
 import com.example.musing_BE.diary.entity.Diary;
@@ -89,7 +89,7 @@ public class DiaryService {
 
     /** 일기 작성 */
     @Transactional
-    public DiaryDetailResponse create(DiaryUpsertRequest req) {
+    public DiaryDetailResponse create(DiaryCreateRequest req) {
         Long userId = currentUserProvider.getCurrentUserId();
         validateNotFuture(req.date());
         if (diaryRepository.existsByUserIdAndDiaryDate(userId, req.date())) {
@@ -98,26 +98,9 @@ public class DiaryService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
 
-        Diary diary = Diary.create(user, req.date(), req.title(), req.body(), req.mood(), req.weather());
+        Diary diary = Diary.create(user, req.date());
         attachTracks(diary, req);
         return toDetail(userId, diaryRepository.save(diary));
-    }
-
-    /** 일기 수정 (전체 교체) */
-    @Transactional
-    public DiaryDetailResponse update(LocalDate date, DiaryUpsertRequest req) {
-        Long userId = currentUserProvider.getCurrentUserId();
-        if (req.date() != null && !date.equals(req.date())) {
-            throw new BusinessException(ErrorCode.VALIDATION_ERROR); // 경로 날짜 ≠ 바디 날짜
-        }
-        validateNotFuture(date);
-        Diary diary = diaryRepository.findByUserIdAndDiaryDate(userId, date)
-                .orElseThrow(() -> new BusinessException(ErrorCode.DIARY_NOT_FOUND));
-        diary.update(req.title(), req.body(), req.mood(), req.weather());
-        diary.clearTracks();          // 기존 곡 연결 제거(orphanRemoval)
-        diaryRepository.flush();      // DELETE를 INSERT보다 먼저 실행 → uq_diary_role 충돌 방지
-        attachTracks(diary, req);     // 새로 설정
-        return toDetail(userId, diary);
     }
 
     /** 일기 삭제 */
@@ -144,13 +127,11 @@ public class DiaryService {
         return DiaryDetailResponse.from(diary, seq);
     }
 
-    private void attachTracks(Diary diary, DiaryUpsertRequest req) {
+    private void attachTracks(Diary diary, DiaryCreateRequest req) {
         if (req.myTrack() != null) {
             diary.attachTrack(upsertTrack(req.myTrack()), TrackRole.MY);
         }
-        if (req.todayTrack() != null) {
-            diary.attachTrack(upsertTrack(req.todayTrack()), TrackRole.RECOMMENDED);
-        }
+        diary.attachTrack(upsertTrack(req.todayTrack()), TrackRole.RECOMMENDED);
     }
 
     /**

@@ -37,10 +37,6 @@ erDiagram
         bigint   id PK
         bigint   user_id FK
         date     diary_date
-        varchar  title
-        text     body
-        varchar  mood "8종 고정"
-        varchar  weather "5종 고정"
         datetime created_at
         datetime updated_at
     }
@@ -80,12 +76,10 @@ erDiagram
 
 | 컬럼 | 허용값 |
 |---|---|
-| `diary.mood` | `기쁨` `우울` `슬픔` `화남` `평온` `보통` `답답` `모름` |
-| `diary.weather` | `맑음` `흐림` `비` `눈` `바람` |
 | `diary_track.role` | `MY` `RECOMMENDED` |
 | `user.provider` | `kakao` `naver` `google` `apple` |
 
-> ⚠️ `mood`/`weather`는 추천 태그 매핑의 키(§5)로 그대로 쓰이므로, DB·API·프론트에서 **위 한글 문자열을 그대로** 주고받습니다. JPA에서는 `@Enumerated(EnumType.STRING)` + 한글 매핑 대신, 코드 enum(예: `Mood.JOY("기쁨")`)을 두고 `value`를 저장/직렬화하는 방식을 권장합니다.
+> 기분·날씨·한마디는 기기에만 저장하므로 DB에 컬럼이 없습니다. 기분과 날씨는 추천을 계산할 때 요청으로만 받습니다.
 
 ## TRACK 컬럼 상세
 

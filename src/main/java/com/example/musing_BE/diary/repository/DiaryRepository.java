@@ -36,9 +36,6 @@ public interface DiaryRepository extends JpaRepository<Diary, Long> {
     @Query("select d.diaryDate from Diary d where d.user.id = :userId order by d.diaryDate desc")
     List<LocalDate> findDiaryDatesByUserIdOrderByDiaryDateDesc(@Param("userId") Long userId);
 
-    @Query("select d.mood, count(d) from Diary d where d.user.id = :userId group by d.mood order by count(d) desc")
-    List<Object[]> findMoodCountsByUserId(@Param("userId") Long userId);
-
     /** 작성 순번(seq): 이 일기가 몇 번째로 작성됐는지. id(auto increment) = 작성 순서. */
     @Query("select count(d) from Diary d where d.user.id = :userId and d.id <= :diaryId")
     long countSeqUpTo(@Param("userId") Long userId, @Param("diaryId") Long diaryId);

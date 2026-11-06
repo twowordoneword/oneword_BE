@@ -54,10 +54,10 @@ class DiaryArchiveIntegrationTest {
         token = "Bearer " + appJwtService.issueTokenPair(user.getId()).accessToken();
 
         // DAY2에만 곡 두 개 — 같은 날짜가 두 번 나오는 경우를 만든다
-        createDiary(DAY1, "\"myTrack\":{\"name\":\"곡A\",\"artist\":\"가수A\"}");
+        createDiary(DAY1, "\"todayTrack\":{\"name\":\"곡A\",\"artist\":\"가수A\"}");
         createDiary(DAY2, "\"myTrack\":{\"name\":\"곡B\",\"artist\":\"가수B\"},"
                 + "\"todayTrack\":{\"name\":\"곡C\",\"artist\":\"가수C\"}");
-        createDiary(DAY3, "\"myTrack\":{\"name\":\"곡D\",\"artist\":\"가수D\"}");
+        createDiary(DAY3, "\"todayTrack\":{\"name\":\"곡D\",\"artist\":\"가수D\"}");
     }
 
     @AfterEach
@@ -78,7 +78,7 @@ class DiaryArchiveIntegrationTest {
                 .andExpect(jsonPath("$.data.items[2].date").value("2026-08-02"))
                 .andExpect(jsonPath("$.data.items[3].date").value("2026-08-01"))
                 .andExpect(jsonPath("$.data.items[0].name").value("곡D"))
-                .andExpect(jsonPath("$.data.items[0].mood").value("평온"))
+                .andExpect(jsonPath("$.data.items[0].mood").doesNotExist())
                 .andExpect(jsonPath("$.data.nextCursor").doesNotExist());
     }
 
@@ -148,7 +148,7 @@ class DiaryArchiveIntegrationTest {
                         .header("Authorization", token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"date":"%s","title":"제목","body":"본문","mood":"평온","weather":"맑음",%s}
+                                {"date":"%s",%s}
                                 """.formatted(date, tracksJson)))
                 .andExpect(status().isCreated());
     }

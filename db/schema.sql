@@ -1,5 +1,5 @@
 -- 뮤징(musing) 스키마 — MySQL 8 / MariaDB 10.6+
--- charset: utf8mb4 (한글 mood/weather 저장)
+-- charset: utf8mb4 (한글 저장)
 
 CREATE DATABASE IF NOT EXISTS musing
   DEFAULT CHARACTER SET utf8mb4
@@ -68,18 +68,12 @@ CREATE TABLE IF NOT EXISTS diaries (
     id         BIGINT       NOT NULL AUTO_INCREMENT,
     user_id    BIGINT       NOT NULL,
     diary_date DATE         NOT NULL,
-    title      VARCHAR(255) NULL,
-    body       TEXT         NULL,
-    mood       VARCHAR(10)  NOT NULL,   -- 기쁨|우울|슬픔|화남|평온|보통|답답|모름
-    weather    VARCHAR(10)  NOT NULL,   -- 맑음|흐림|비|눈|바람
     created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     UNIQUE KEY uq_diaries_user_date (user_id, diary_date),
     KEY idx_diaries_user_date (user_id, diary_date),
-    CONSTRAINT fk_diaries_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
-    CONSTRAINT chk_diaries_mood    CHECK (mood    IN ('기쁨','우울','슬픔','화남','평온','보통','답답','모름')),
-    CONSTRAINT chk_diaries_weather CHECK (weather IN ('맑음','흐림','비','눈','바람'))
+    CONSTRAINT fk_diaries_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 -- ------------------------------------------------------------------

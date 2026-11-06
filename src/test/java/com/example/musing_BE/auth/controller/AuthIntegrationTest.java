@@ -200,10 +200,6 @@ class AuthIntegrationTest {
         String createBody = """
                 {
                   "date":"%s",
-                  "title":"탈퇴 테스트",
-                  "body":"본문",
-                  "mood":"평온",
-                  "weather":"맑음",
                   "myTrack":{"name":"%s","artist":"My Artist"},
                   "todayTrack":{"name":"%s","artist":"Reco Artist"}
                 }
