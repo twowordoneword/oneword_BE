@@ -2,8 +2,11 @@ package com.example.musing_BE.diary.controller;
 
 import com.example.musing_BE.auth.service.AppJwtService;
 import com.example.musing_BE.user.entity.User;
+import com.example.musing_BE.diary.repository.DiaryRepository;
+import com.example.musing_BE.diary.repository.DiaryTrackRepository;
 import com.example.musing_BE.user.repository.UserRepository;
 import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -12,7 +15,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.UUID;
@@ -23,9 +25,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+/**
+ * <b>{@code @Transactional}을 쓰지 않는다.</b> 테스트 전체를 한 트랜잭션으로 감싸면 실제 요청과
+ * 트랜잭션 경계가 달라진다. 요청마다 트랜잭션이 끊기는 실제 흐름을 그대로 검증하기 위해서다.
+ * 그래서 데이터가 커밋되며, 정리는 아래 {@code @AfterEach}에서 직접 한다.
+ */
 @SpringBootTest
 @AutoConfigureMockMvc
-@Transactional
 @DisplayName("음악 아카이브 통합 테스트")
 class DiaryArchiveIntegrationTest {
 
@@ -35,6 +41,8 @@ class DiaryArchiveIntegrationTest {
 
     @Autowired MockMvc mvc;
     @Autowired UserRepository userRepository;
+    @Autowired DiaryRepository diaryRepository;
+    @Autowired DiaryTrackRepository diaryTrackRepository;
     @Autowired AppJwtService appJwtService;
 
     private String token;
@@ -50,6 +58,13 @@ class DiaryArchiveIntegrationTest {
         createDiary(DAY2, "\"myTrack\":{\"name\":\"곡B\",\"artist\":\"가수B\"},"
                 + "\"todayTrack\":{\"name\":\"곡C\",\"artist\":\"가수C\"}");
         createDiary(DAY3, "\"myTrack\":{\"name\":\"곡D\",\"artist\":\"가수D\"}");
+    }
+
+    @AfterEach
+    void cleanUp() {
+        diaryTrackRepository.deleteAll();
+        diaryRepository.deleteAll();
+        userRepository.deleteAll();
     }
 
     @Test

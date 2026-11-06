@@ -13,6 +13,31 @@ set -a; source .env; set +a   # 환경변수 주입
 `.env`는 `.gitignore` 대상입니다. 환경변수를 주입하지 않고 실행하면
 `app.auth.access-token-seconds` 바인딩 실패로 기동되지 않습니다.
 
+## 테스트
+
+테스트는 **전용 DB(`musing_test`)** 를 씁니다. 통합 테스트가 `users` 테이블을 통째로 비우기
+때문에, 개발용 `musing`과 같은 DB를 쓰면 로그인해 둔 개발 계정이 테스트 한 번에 사라집니다.
+
+로컬에 MySQL/MariaDB를 직접 설치해 쓰는 경우 **최초 1회** 아래를 실행하세요(관리자 계정 필요).
+
+```sql
+CREATE DATABASE IF NOT EXISTS musing_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+GRANT ALL PRIVILEGES ON musing_test.* TO 'musing'@'localhost';
+FLUSH PRIVILEGES;
+```
+
+`docker compose up`으로 띄우면 `db/init`이 자동으로 만들어 줍니다(볼륨이 비어 있는 최초
+기동에만 실행되므로, 이미 쓰던 볼륨이 있으면 위 SQL을 직접 실행하세요).
+
+```bash
+./gradlew test
+```
+
+`test` 프로필은 `build.gradle`에서 고정합니다. 접속 주소를 바꾸려면 `DB_URL`이 아니라
+`TEST_DB_URL`을 쓰세요.
+
+스키마는 Flyway가 빈 DB에 V1부터 적용합니다.
+
 ## 프로파일
 - 기본값(프로파일 미지정): 운영 안전 설정(`ddl-auto=validate`, `sql.init.mode=never`)
 - 로컬 개발: `SPRING_PROFILES_ACTIVE=local`

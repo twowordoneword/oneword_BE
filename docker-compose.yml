@@ -15,6 +15,9 @@ services:
       - "3306:3306"
     volumes:
       - musing-mysql-data:/var/lib/mysql
+      # 테스트 전용 DB를 함께 만든다. 최초 기동(볼륨이 비어 있을 때)에만 실행되므로,
+      # 이미 쓰던 볼륨이 있으면 README의 CREATE DATABASE를 한 번 직접 실행할 것.
+      - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-proot"]
       interval: 10s
