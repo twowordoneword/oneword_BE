@@ -19,7 +19,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.dao.DataIntegrityViolationException;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -52,19 +51,17 @@ class DiaryServiceTest {
     }
 
     /**
-     * 서로 다른 사용자가 같은 곡을 동시에 처음 저장하면 조회-저장 사이에서 유니크 제약에 걸린다.
-     * 그때 요청이 실패로 끝나면 안 되고, 이미 만들어진 행을 재조회해 이어가야 한다.
+     * 곡이 이미 있으면 그 곡을 재사용해 일기에 붙인다.
+     * (동시 저장 경쟁 재시도는 MariaDB FK 검사와 충돌해 되돌렸다 — TrackResolver 주석 참고)
      */
     @Test
-    @DisplayName("곡 저장이 유니크 충돌로 실패하면 새 트랜잭션에서 재조회해 이어간다")
-    void 곡_동시저장_충돌시_재시도() {
+    @DisplayName("이미 있는 곡은 다시 만들지 않고 재사용한다")
+    void 기존곡_재사용() {
         given(currentUserProvider.getCurrentUserId()).willReturn(1L);
         given(diaryRepository.existsByUserIdAndDiaryDate(anyLong(), any())).willReturn(false);
         given(userRepository.findById(1L)).willReturn(Optional.of(
                 User.create("a@musing.app", "nick", "kakao", "pid")));
-        given(trackResolver.resolveId(any(TrackDto.class)))
-                .willThrow(new DataIntegrityViolationException("uq_tracks_name_artist"))
-                .willReturn(42L);
+        given(trackResolver.resolveId(any(TrackDto.class))).willReturn(42L);
         given(trackRepository.getReferenceById(42L)).willReturn(Track.builder()
                 .name("밤편지").artist("아이유").build());
         given(diaryRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
@@ -74,7 +71,7 @@ class DiaryServiceTest {
                 new TrackDto(null, "밤편지", "아이유", null, null, null), null);
 
         assertThat(diaryService.create(request)).isNotNull();
-        verify(trackResolver, times(2)).resolveId(any(TrackDto.class));
+        verify(trackResolver, times(1)).resolveId(any(TrackDto.class));
     }
 
     @Test

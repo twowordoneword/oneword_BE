@@ -20,7 +20,6 @@ import com.example.musing_BE.security.CurrentUserProvider;
 import com.example.musing_BE.user.entity.User;
 import com.example.musing_BE.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -157,17 +156,12 @@ public class DiaryService {
     /**
      * 곡 마스터 upsert: 이미 있으면 메타(앨범/커버/미리듣기) 갱신 후 재사용, 없으면 신규 저장.
      *
-     * <p>서로 다른 사용자가 같은 곡을 동시에 처음 저장하면 조회-저장 사이에서
-     * {@code uq_tracks_name_artist}에 걸린다. 그때는 이미 다른 트랜잭션이 행을 만들어 뒀으므로
-     * 새 트랜잭션에서 한 번 더 조회하면 성공한다. 두 번째도 실패하면 진짜 충돌이라 그대로 올려보낸다.
+     * <p>여기서 재시도하지 않는다. 같은 트랜잭션 안에서 제약 위반이 나면 롤백 표시가 찍혀
+     * 재조회 자체가 불가능하기 때문이다. 별도 트랜잭션으로 분리하는 방법은 MariaDB의
+     * FK 검사와 충돌해 되돌렸다({@code TrackResolver} 주석 참고).
+     * 동시 저장 경쟁은 곡 upsert를 단일 문장으로 바꾸는 후속 작업에서 다룬다.
      */
     private Track upsertTrack(TrackDto dto) {
-        Long trackId;
-        try {
-            trackId = trackResolver.resolveId(dto);
-        } catch (DataIntegrityViolationException e) {
-            trackId = trackResolver.resolveId(dto);
-        }
-        return trackRepository.getReferenceById(trackId);
+        return trackRepository.getReferenceById(trackResolver.resolveId(dto));
     }
 }
