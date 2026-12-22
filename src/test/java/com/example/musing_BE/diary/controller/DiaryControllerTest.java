@@ -36,13 +36,12 @@ class DiaryControllerTest {
     @MockitoBean JwtAuthenticationFilter jwtAuthenticationFilter;
 
     @Test
-    @DisplayName("곡 이름이 DB 컬럼 한도를 넘으면 400 + VALIDATION_ERROR")
-    void 곡이름_길이초과_400() throws Exception {
-        String body = """
-                {"date":"2026-07-21","todayTrack":{"name":"%s","artist":"아이유"}}
-                """.formatted("가".repeat(256));
-
-        mvc.perform(post("/api/v1/diaries").contentType(MediaType.APPLICATION_JSON).content(body))
+    @DisplayName("pick이 정해진 값이 아니면 400 + VALIDATION_ERROR")
+    void 잘못된_pick_400() throws Exception {
+        mvc.perform(post("/api/v1/diaries").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"date":"2026-07-21","pick":"THIRD"}
+                                """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"));
@@ -58,7 +57,7 @@ class DiaryControllerTest {
         given(diaryService.create(any())).willReturn(resp);
 
         String body = """
-                {"date":"2026-07-21","todayTrack":{"name":"밤편지","artist":"아이유"}}
+                {"date":"2026-07-21","pick":"FIRST"}
                 """;
 
         mvc.perform(post("/api/v1/diaries")
@@ -74,10 +73,10 @@ class DiaryControllerTest {
     }
 
     @Test
-    @DisplayName("오늘의 곡이 없으면 400 VALIDATION_ERROR — 기록은 추천곡을 받아야 생긴다")
-    void 오늘의곡_누락_400() throws Exception {
+    @DisplayName("pick이 없으면 400 VALIDATION_ERROR — 받은 곡 중 하나를 골라야 기록된다")
+    void pick_누락_400() throws Exception {
         String body = """
-                {"date":"2026-07-21","myTrack":{"name":"밤편지","artist":"아이유"}}
+                {"date":"2026-07-21"}
                 """;
 
         mvc.perform(post("/api/v1/diaries")

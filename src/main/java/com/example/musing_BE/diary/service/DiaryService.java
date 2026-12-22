@@ -6,16 +6,15 @@ import com.example.musing_BE.diary.domain.TrackRole;
 import com.example.musing_BE.diary.dto.DiaryDetailResponse;
 import com.example.musing_BE.diary.dto.DiaryCreateRequest;
 import com.example.musing_BE.diary.dto.MonthlyDiaryResponse;
-import com.example.musing_BE.diary.dto.TrackDto;
 import com.example.musing_BE.diary.entity.Diary;
 import com.example.musing_BE.diary.domain.ArchiveCursor;
 import com.example.musing_BE.diary.dto.DiaryTrackArchiveResponse;
 import com.example.musing_BE.diary.entity.DiaryTrack;
 import com.example.musing_BE.diary.repository.DiaryRepository;
 import com.example.musing_BE.diary.repository.DiaryTrackRepository;
+import com.example.musing_BE.recommendation.entity.DailyRecommendation;
+import com.example.musing_BE.recommendation.repository.DailyRecommendationRepository;
 import com.example.musing_BE.track.entity.Track;
-import com.example.musing_BE.track.repository.TrackRepository;
-import com.example.musing_BE.track.service.TrackResolver;
 import com.example.musing_BE.security.CurrentUserProvider;
 import com.example.musing_BE.user.entity.User;
 import com.example.musing_BE.user.repository.UserRepository;
@@ -35,8 +34,7 @@ public class DiaryService {
 
     private final DiaryRepository diaryRepository;
     private final DiaryTrackRepository diaryTrackRepository;
-    private final TrackRepository trackRepository;
-    private final TrackResolver trackResolver;
+    private final DailyRecommendationRepository dailyRecommendationRepository;
     private final UserRepository userRepository;
     private final CurrentUserProvider currentUserProvider;
 
@@ -87,29 +85,50 @@ public class DiaryService {
         return toDetail(userId, diary);
     }
 
-    /** 일기 작성 */
+    /**
+     * 기록 저장 — 그날 받은 추천곡 중 고른 쪽을 기록으로 남긴다.
+     *
+     * <p>오늘인지 검사하지 않는다. 추천 상태가 있다는 것이 곧 그날 받았다는 뜻이라,
+     * 23:59에 받고 00:01에 저장해도 그날 기록으로 남는다.
+     */
     @Transactional
     public DiaryDetailResponse create(DiaryCreateRequest req) {
         Long userId = currentUserProvider.getCurrentUserId();
         validateNotFuture(req.date());
+        // 다시 뽑기와 동시에 들어와도 저장이 그 결과를 보고 고르도록 추천 상태 행을 잠근다.
+        DailyRecommendation state = dailyRecommendationRepository.findForUpdate(userId, req.date())
+                .orElseThrow(() -> new BusinessException(ErrorCode.RECOMMENDATION_NOT_ISSUED));
         if (diaryRepository.existsByUserIdAndDiaryDate(userId, req.date())) {
             throw new BusinessException(ErrorCode.DIARY_ALREADY_EXISTS);
+        }
+        Track todayTrack = state.trackOf(req.pick());
+        if (todayTrack == null) {
+            throw new BusinessException(ErrorCode.RECOMMENDATION_NOT_ISSUED);
         }
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
 
         Diary diary = Diary.create(user, req.date());
-        attachTracks(diary, req);
+        Track myTrack = state.seedOf(req.pick());
+        if (myTrack != null) {
+            diary.attachTrack(myTrack, TrackRole.MY);
+        }
+        diary.attachTrack(todayTrack, TrackRole.RECOMMENDED);
         return toDetail(userId, diaryRepository.save(diary));
     }
 
-    /** 일기 삭제 */
+    /**
+     * 기록 삭제. 같은 날 다시 받을 수 있도록 추천 상태의 곡 칸도 비운다.
+     * 다시 뽑기 사용 여부는 남겨, 지우고 다시 받는 것으로 횟수를 늘릴 수 없게 한다.
+     */
     @Transactional
     public void delete(LocalDate date) {
         Long userId = currentUserProvider.getCurrentUserId();
         Diary diary = diaryRepository.findByUserIdAndDiaryDate(userId, date)
                 .orElseThrow(() -> new BusinessException(ErrorCode.DIARY_NOT_FOUND));
         diaryRepository.delete(diary); // diary_tracks는 CASCADE/orphanRemoval로 함께 삭제
+        dailyRecommendationRepository.findForUpdate(userId, date)
+                .ifPresent(DailyRecommendation::clearPicks);
     }
 
     // ----- helpers -----
@@ -125,24 +144,5 @@ public class DiaryService {
     private DiaryDetailResponse toDetail(Long userId, Diary diary) {
         long seq = diaryRepository.countSeqUpTo(userId, diary.getId());
         return DiaryDetailResponse.from(diary, seq);
-    }
-
-    private void attachTracks(Diary diary, DiaryCreateRequest req) {
-        if (req.myTrack() != null) {
-            diary.attachTrack(upsertTrack(req.myTrack()), TrackRole.MY);
-        }
-        diary.attachTrack(upsertTrack(req.todayTrack()), TrackRole.RECOMMENDED);
-    }
-
-    /**
-     * 곡 마스터 upsert: 이미 있으면 메타(앨범/커버/미리듣기) 갱신 후 재사용, 없으면 신규 저장.
-     *
-     * <p>여기서 재시도하지 않는다. 같은 트랜잭션 안에서 제약 위반이 나면 롤백 표시가 찍혀
-     * 재조회 자체가 불가능하기 때문이다. 별도 트랜잭션으로 분리하는 방법은 MariaDB의
-     * FK 검사와 충돌해 되돌렸다({@code TrackResolver} 주석 참고).
-     * 동시 저장 경쟁은 곡 upsert를 단일 문장으로 바꾸는 후속 작업에서 다룬다.
-     */
-    private Track upsertTrack(TrackDto dto) {
-        return trackRepository.getReferenceById(trackResolver.resolveId(dto));
     }
 }

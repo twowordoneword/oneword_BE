@@ -132,7 +132,7 @@ GET api.freqblog.com/lookup?track={name}&artist={artist}
 
 ---
 
-## 3. 추천 — `GET /api/v1/recommendations`
+## 3. 추천 — `POST /api/v1/recommendations/{date}` (받기) · `/{date}/reroll` (다시 뽑기)
 
 ### 3.1 목표 감정 좌표
 
@@ -259,7 +259,9 @@ index = seed mod min(30, 후보수)
 - 같은 사람 · 같은 날 · **같은 조건** → 항상 같은 곡
 - 기분이나 날씨를 **바꾸면** → 다른 곡
 - 사람이 다르면 → 다른 곡 (`userId`가 시드에 들어간다)
-- **DB 저장이 필요 없다.** 추천 API는 무상태로 유지된다
+- 다시 뽑기는 시드 끝에 `|reroll`을 붙이고 처음 곡을 후보에서 반드시 뺀다 → 같은 조건이어도 다른 곡
+- 받은 곡은 `daily_recommendations`에 저장한다(와이어프레임 v2의 "다시 뽑기 하루 1회"·"앱 재시작 후 유지").
+  이 선택기는 상태를 갖지 않고, 저장은 `DailyRecommendationService`가 한다. 기분·날씨는 저장하지 않는다
 
 > `Objects.hash()`를 쓰지 않은 이유: **enum의 hashCode는 객체 주소 기반이라 JVM을 재시작하면 값이 바뀐다.**
 > 서버를 껐다 켤 때마다 같은 조건인데 다른 곡이 나오게 된다. FNV-1a는 어디서 돌리든 같은 값을 낸다.

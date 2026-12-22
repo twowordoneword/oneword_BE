@@ -92,3 +92,26 @@ CREATE TABLE IF NOT EXISTS diary_tracks (
     CONSTRAINT fk_dt_track FOREIGN KEY (track_id) REFERENCES tracks  (id) ON DELETE CASCADE,
     CONSTRAINT chk_dt_role CHECK (role IN ('MY','RECOMMENDED'))
 ) ENGINE=InnoDB;
+
+-- ------------------------------------------------------------------
+-- DAILY_RECOMMENDATION (오늘의 곡 상태 — 사용자·날짜마다 1행. 기분·날씨는 저장하지 않음)
+-- ------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS daily_recommendations (
+    id                   BIGINT   NOT NULL AUTO_INCREMENT,
+    user_id              BIGINT   NOT NULL,
+    rec_date             DATE     NOT NULL,
+    first_track_id       BIGINT   NULL,      -- 처음 받은 곡
+    first_seed_track_id  BIGINT   NULL,      -- 그때의 나의 음악
+    second_track_id      BIGINT   NULL,      -- 다시 뽑은 곡
+    second_seed_track_id BIGINT   NULL,
+    reroll_used          BOOLEAN  NOT NULL DEFAULT FALSE,  -- 기록을 지워도 유지
+    created_at           DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at           DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_daily_rec_user_date (user_id, rec_date),
+    CONSTRAINT fk_daily_rec_user        FOREIGN KEY (user_id)              REFERENCES users  (id) ON DELETE CASCADE,
+    CONSTRAINT fk_daily_rec_first       FOREIGN KEY (first_track_id)       REFERENCES tracks (id) ON DELETE SET NULL,
+    CONSTRAINT fk_daily_rec_first_seed  FOREIGN KEY (first_seed_track_id)  REFERENCES tracks (id) ON DELETE SET NULL,
+    CONSTRAINT fk_daily_rec_second      FOREIGN KEY (second_track_id)      REFERENCES tracks (id) ON DELETE SET NULL,
+    CONSTRAINT fk_daily_rec_second_seed FOREIGN KEY (second_seed_track_id) REFERENCES tracks (id) ON DELETE SET NULL
+) ENGINE=InnoDB;
