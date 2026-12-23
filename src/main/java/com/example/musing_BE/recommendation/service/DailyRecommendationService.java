@@ -2,6 +2,7 @@ package com.example.musing_BE.recommendation.service;
 
 import com.example.musing_BE.common.exception.BusinessException;
 import com.example.musing_BE.common.exception.ErrorCode;
+import com.example.musing_BE.common.time.RecordDateProvider;
 import com.example.musing_BE.diary.dto.TrackDto;
 import com.example.musing_BE.diary.repository.DiaryRepository;
 import com.example.musing_BE.recommendation.dto.CandidateTrack;
@@ -17,7 +18,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Clock;
 import java.time.LocalDate;
 import java.util.Set;
 
@@ -44,7 +44,7 @@ public class DailyRecommendationService {
     private final TrackResolver trackResolver;
     private final RecommendationService recommendationService;
     private final CurrentUserProvider currentUserProvider;
-    private final Clock kstClock;
+    private final RecordDateProvider recordDateProvider;
 
     /** 그날 받은 곡 상태. 아직 안 받았으면 빈 목록. */
     @Transactional(readOnly = true)
@@ -101,11 +101,11 @@ public class DailyRecommendationService {
     // ----- helpers -----
 
     /**
-     * 받기·다시 뽑기는 오늘(KST)만 된다. 지난 날은 채울 수 없고, 미래 날은 아직 오지 않았다.
-     * 기록 저장은 이 검사를 하지 않는다 — 23:59에 받고 00:01에 저장해도 그날 받은 곡이 있으면 된다.
+     * 받기·다시 뽑기는 오늘만 된다(하루는 새벽 4시에 바뀐다). 지난 날은 채울 수 없고, 미래 날은 아직 오지 않았다.
+     * 기록 저장은 이 검사를 하지 않는다 — 03:59에 받고 04:01에 저장해도 그날 받은 곡이 있으면 된다.
      */
     private void requireToday(LocalDate date) {
-        if (!date.equals(LocalDate.now(kstClock))) {
+        if (!date.equals(recordDateProvider.today())) {
             throw new BusinessException(ErrorCode.NOT_TODAY);
         }
     }

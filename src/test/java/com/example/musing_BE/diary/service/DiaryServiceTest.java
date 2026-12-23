@@ -2,6 +2,7 @@ package com.example.musing_BE.diary.service;
 
 import com.example.musing_BE.common.exception.BusinessException;
 import com.example.musing_BE.common.exception.ErrorCode;
+import com.example.musing_BE.common.time.RecordDateProvider;
 import com.example.musing_BE.diary.dto.DiaryCreateRequest;
 import com.example.musing_BE.diary.dto.DiaryDetailResponse;
 import com.example.musing_BE.diary.entity.Diary;
@@ -25,7 +26,6 @@ import org.mockito.quality.Strictness;
 import org.springframework.beans.BeanUtils;
 
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -44,9 +44,10 @@ class DiaryServiceTest {
     @Mock DailyRecommendationRepository dailyRecommendationRepository;
     @Mock UserRepository userRepository;
     @Mock CurrentUserProvider currentUserProvider;
+    @Mock RecordDateProvider recordDateProvider;
     @InjectMocks DiaryService diaryService;
 
-    private final LocalDate TODAY = LocalDate.now(ZoneId.of("Asia/Seoul"));
+    private final LocalDate TODAY = LocalDate.of(2026, 12, 22);
     private final LocalDate PAST = LocalDate.of(2020, 1, 1);
 
     private final Track seed = Track.builder().name("요즘 듣는 노래").artist("내 가수").build();
@@ -56,6 +57,7 @@ class DiaryServiceTest {
     @BeforeEach
     void setUp() {
         given(currentUserProvider.getCurrentUserId()).willReturn(1L);
+        given(recordDateProvider.today()).willReturn(TODAY);
         given(userRepository.findById(1L)).willReturn(Optional.of(
                 User.create("a@musing.app", "nick", "kakao", "pid")));
         given(diaryRepository.save(any())).willAnswer(inv -> inv.getArgument(0));

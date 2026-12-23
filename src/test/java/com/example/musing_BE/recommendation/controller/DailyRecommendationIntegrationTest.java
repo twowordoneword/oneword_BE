@@ -1,6 +1,7 @@
 package com.example.musing_BE.recommendation.controller;
 
 import com.example.musing_BE.auth.service.AppJwtService;
+import com.example.musing_BE.common.time.RecordDateProvider;
 import com.example.musing_BE.track.domain.TrackOrigin;
 import com.example.musing_BE.track.entity.Track;
 import com.example.musing_BE.track.repository.TrackRepository;
@@ -19,7 +20,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -53,13 +53,15 @@ class DailyRecommendationIntegrationTest {
     @Autowired UserRepository userRepository;
     @Autowired TrackRepository trackRepository;
     @Autowired AppJwtService appJwtService;
+    @Autowired RecordDateProvider recordDateProvider;
 
-    private final LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
+    private LocalDate today;
     private Long userId;
     private String token;
 
     @BeforeEach
     void setUp() {
+        today = recordDateProvider.today();
         // 추천 후보 — 다시 뽑기가 다른 곡을 고를 수 있도록 재생 가능한 곡을 여러 개 둔다
         for (int i = 1; i <= 5; i++) {
             String name = "오늘의곡 후보 " + i;
