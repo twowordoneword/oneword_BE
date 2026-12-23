@@ -56,13 +56,13 @@ public class DiaryController {
         return ApiResponse.ok(diaryService.create(req));
     }
 
-    /** 2.4 나의 음악 채우기 — 그날, 비어 있을 때만 */
+    /** 2.4 나의 음악 담기·바꾸기 — 그날에만 */
     @PostMapping("/{date}/my-track")
     @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<DiaryDetailResponse> addMyTrack(
+    public ApiResponse<DiaryDetailResponse> putMyTrack(
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @Valid @RequestBody TrackDto myTrack) {
-        return ApiResponse.ok(diaryService.addMyTrack(date, myTrack));
+        return ApiResponse.ok(diaryService.putMyTrack(date, myTrack));
     }
 
     /** 2.5 삭제 */

@@ -121,25 +121,22 @@ public class DiaryService {
     }
 
     /**
-     * 저장한 뒤 비어 있는 나의 음악을 채운다. 그날에만 되고, 이미 담은 곡은 바꾸지 않는다.
+     * 저장한 뒤 나의 음악을 담거나 바꾼다. 그날에만 된다.
      *
      * <p>오늘의 음악은 그대로 둔다. 나중에 고른 곡으로 추천을 다시 하지 않는다.
      */
     @Transactional
-    public DiaryDetailResponse addMyTrack(LocalDate date, TrackDto myTrack) {
+    public DiaryDetailResponse putMyTrack(LocalDate date, TrackDto myTrack) {
         Long userId = currentUserProvider.getCurrentUserId();
         if (!date.equals(recordDateProvider.today())) {
             throw new BusinessException(ErrorCode.MY_TRACK_CLOSED);
         }
-        // 두 번 눌러도 늦은 쪽이 먼저 담긴 곡을 보도록, 기록을 읽기 전에 추천 상태 행을 잠근다.
+        // 동시에 두 번 담아도 늦은 쪽이 먼저 담긴 곡을 보고 바꾸도록, 기록을 읽기 전에 추천 상태 행을 잠근다.
         dailyRecommendationRepository.findForUpdate(userId, date);
         Diary diary = diaryRepository.findByUserIdAndDiaryDate(userId, date)
                 .orElseThrow(() -> new BusinessException(ErrorCode.DIARY_NOT_FOUND));
-        if (diary.getMyTrack() != null) {
-            throw new BusinessException(ErrorCode.MY_TRACK_ALREADY_SET);
-        }
         Track track = trackRepository.getReferenceById(trackResolver.resolveId(myTrack));
-        diary.attachTrack(track, TrackRole.MY);
+        diary.putMyTrack(track);
         return toDetail(userId, diary);
     }
 
