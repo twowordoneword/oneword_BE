@@ -38,7 +38,7 @@ Spring Boot 백엔드(`musing_BE`)용 REST API 명세. 프론트(Flutter) 핸드
 
 ### 0.3 공통 에러 코드
 
-`VALIDATION_ERROR`, `UNAUTHORIZED`, `FORBIDDEN`, `UNSUPPORTED_PROVIDER`, `INVALID_SOCIAL_TOKEN`, `INVALID_REFRESH_TOKEN`, `USER_NOT_FOUND`, `DIARY_NOT_FOUND`, `DIARY_ALREADY_EXISTS`, `FUTURE_DATE_NOT_ALLOWED`, `NOT_TODAY`, `MY_TRACK_CLOSED`, `MY_TRACK_ALREADY_SET`, `RECOMMENDATION_NOT_ISSUED`, `REROLL_LIMIT_EXCEEDED`, `RECOMMENDATION_UNAVAILABLE`, `DATA_CONFLICT`, `RATE_LIMIT_EXCEEDED`, `EXTERNAL_API_ERROR`, `EXTERNAL_API_TIMEOUT`, `EXTERNAL_API_UNAVAILABLE`, `INTERNAL_ERROR`.
+`VALIDATION_ERROR`, `UNAUTHORIZED`, `FORBIDDEN`, `UNSUPPORTED_PROVIDER`, `INVALID_SOCIAL_TOKEN`, `INVALID_REFRESH_TOKEN`, `USER_NOT_FOUND`, `DIARY_NOT_FOUND`, `DIARY_ALREADY_EXISTS`, `FUTURE_DATE_NOT_ALLOWED`, `NOT_TODAY`, `MY_TRACK_CLOSED`, `RECOMMENDATION_NOT_ISSUED`, `REROLL_LIMIT_EXCEEDED`, `RECOMMENDATION_UNAVAILABLE`, `DATA_CONFLICT`, `RATE_LIMIT_EXCEEDED`, `EXTERNAL_API_ERROR`, `EXTERNAL_API_TIMEOUT`, `EXTERNAL_API_UNAVAILABLE`, `INTERNAL_ERROR`.
 
 > `DATA_CONFLICT`(409)는 일기 중복 외의 DB 제약 충돌입니다. 대개 같은 요청이 동시에 두 번
 > 들어온 경우이므로, 클라이언트는 한 번 재시도하면 됩니다.
@@ -245,10 +245,10 @@ Spring Boot 백엔드(`musing_BE`)용 REST API 명세. 프론트(Flutter) 핸드
 > 오늘인지 검사하지 않습니다. 03:59에 받고 04:01에 저장해도 그날 받은 곡이 있으면 그날 기록이 됩니다.
 > 기분·날씨·한마디는 기기에만 저장합니다.
 
-### 2.4 나의 음악 채우기
+### 2.4 나의 음악 담기·바꾸기
 `POST /api/v1/diaries/{date}/my-track`  · 인증 필요
 
-나의 음악 없이 저장한 날, **그날에만** 빈 칸을 채웁니다. 이미 담은 곡은 바꾸지 않으며, 오늘의 음악도 그대로입니다
+저장한 기록의 나의 음악을 **그날에만** 담거나 바꿉니다. 이미 담은 곡이 있으면 새 곡으로 바뀝니다. 오늘의 음악은 그대로입니다
 (추천을 다시 하지 않습니다).
 
 **Request** — TrackInfo. `name`·`artist` 필수.
@@ -261,7 +261,6 @@ Spring Boot 백엔드(`musing_BE`)용 REST API 명세. 프론트(Flutter) 핸드
 |---|---|
 | `date`가 오늘(0.6)이 아님 | **400** `MY_TRACK_CLOSED` |
 | 저장한 기록이 없음 | **404** `DIARY_NOT_FOUND` |
-| 나의 음악이 이미 있음 | **409** `MY_TRACK_ALREADY_SET` |
 
 > 기록을 통째로 고치는 `PUT /api/v1/diaries/{date}`는 없습니다. 호출하면 **405** `METHOD_NOT_ALLOWED`.
 

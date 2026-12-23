@@ -40,7 +40,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** 요청마다 트랜잭션이 끊기는 실제 흐름을 보려고 {@code @Transactional}을 쓰지 않는다. */
 @SpringBootTest
 @AutoConfigureMockMvc
-@DisplayName("저장한 뒤 나의 음악 채우기 통합 테스트")
+@DisplayName("저장한 뒤 나의 음악 담기·바꾸기 통합 테스트")
 class DiaryMyTrackIntegrationTest {
 
     @Autowired MockMvc mvc;
@@ -97,23 +97,26 @@ class DiaryMyTrackIntegrationTest {
     }
 
     @Test
-    @DisplayName("이미 있는 나의 음악은 바꾸지 않는다")
-    void 이미_있으면_409() throws Exception {
+    @DisplayName("이미 있는 나의 음악은 새 곡으로 바뀌고, 오늘의 음악과 곡 수는 그대로다")
+    void 이미_있으면_바꾸기() throws Exception {
         fixture.issued(userId, today, "추천곡", "추천가수", "처음 고른 곡", "가수");
         save(today);
 
         fill(today, "다른 곡")
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("MY_TRACK_ALREADY_SET"));
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.myTrack.name").value("다른 곡"));
         mvc.perform(get("/api/v1/diaries/{date}", today).header("Authorization", token))
-                .andExpect(jsonPath("$.data.myTrack.name").value("처음 고른 곡"));
+                .andExpect(jsonPath("$.data.myTrack.name").value("다른 곡"))
+                .andExpect(jsonPath("$.data.todayTrack.name").value("추천곡"));
+        mvc.perform(get("/api/v1/diaries/tracks").header("Authorization", token))
+                .andExpect(jsonPath("$.data.items.length()").value(2));
     }
 
     @Test
-    @DisplayName("지난 날은 채울 수 없다")
+    @DisplayName("지난 날은 담거나 바꿀 수 없다")
     void 지난날_400() throws Exception {
         LocalDate yesterday = today.minusDays(1);
-        fixture.issued(userId, yesterday, "추천곡", "추천가수");
+        fixture.issued(userId, yesterday, "추천곡", "추천가수", "처음 고른 곡", "가수");
         save(yesterday);
 
         fill(yesterday, "고른 곡")
@@ -133,7 +136,7 @@ class DiaryMyTrackIntegrationTest {
     }
 
     @Test
-    @DisplayName("동시에 두 곡을 담으면 하나만 담기고 나머지는 409")
+    @DisplayName("동시에 두 곡을 담아도 오류 없이 한 곡만 남는다")
     void 동시에_채우기() throws Exception {
         fixture.issued(userId, today, "추천곡", "추천가수");
         save(today);
@@ -149,7 +152,9 @@ class DiaryMyTrackIntegrationTest {
         try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
             for (Future<Integer> f : pool.invokeAll(calls)) statuses.add(f.get());
         }
-        assertThat(statuses).containsExactlyInAnyOrder(201, 409);
+        assertThat(statuses).containsExactly(201, 201);
+        mvc.perform(get("/api/v1/diaries/tracks").header("Authorization", token))
+                .andExpect(jsonPath("$.data.items.length()").value(2));
     }
 
     private void save(LocalDate date) throws Exception {

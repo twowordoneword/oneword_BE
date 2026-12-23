@@ -63,6 +63,14 @@ public class Diary {
         this.diaryTracks.add(DiaryTrack.of(this, track, role));
     }
 
+    /** 나의 음악을 담는다. 이미 있으면 그 자리의 곡만 바꾼다(역할마다 한 줄이라 지우고 새로 넣지 않는다). */
+    public void putMyTrack(Track track) {
+        diaryTracks.stream()
+                .filter(dt -> dt.getRole() == TrackRole.MY)
+                .findFirst()
+                .ifPresentOrElse(dt -> dt.changeTrack(track), () -> attachTrack(track, TrackRole.MY));
+    }
+
     public Track findTrackByRole(TrackRole role) {
         return diaryTracks.stream()
                 .filter(dt -> dt.getRole() == role)

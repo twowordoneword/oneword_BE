@@ -46,4 +46,8 @@ public class DiaryTrack {
     static DiaryTrack of(Diary diary, Track track, TrackRole role) {
         return new DiaryTrack(diary, track, role);
     }
+
+    void changeTrack(Track track) {
+        this.track = track;
+    }
 }
