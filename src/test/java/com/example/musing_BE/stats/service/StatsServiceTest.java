@@ -1,5 +1,6 @@
 package com.example.musing_BE.stats.service;
 
+import com.example.musing_BE.common.time.RecordDateProvider;
 import com.example.musing_BE.diary.repository.DiaryRepository;
 import com.example.musing_BE.diary.repository.DiaryTrackRepository;
 import com.example.musing_BE.security.CurrentUserProvider;
@@ -34,9 +35,9 @@ class StatsServiceTest {
     @DisplayName("오늘 작성과 연속 작성을 계산한다")
     void 오늘작성_연속작성() {
         Long userId = 1L;
-        Clock clock = Clock.fixed(Instant.parse("2026-08-20T15:00:00Z"), ZoneId.of("Asia/Seoul"));
+        Clock clock = Clock.fixed(Instant.parse("2026-08-20T19:00:00Z"), ZoneId.of("Asia/Seoul"));
         LocalDate today = LocalDate.now(clock);
-        StatsService statsService = new StatsService(diaryRepository, diaryTrackRepository, currentUserProvider, clock);
+        StatsService statsService = new StatsService(diaryRepository, diaryTrackRepository, currentUserProvider, new RecordDateProvider(clock));
         given(currentUserProvider.getCurrentUserId()).willReturn(userId);
         given(diaryRepository.countByUserId(userId)).willReturn(10L);
         given(diaryTrackRepository.countByDiaryUserId(userId)).willReturn(8L);
@@ -56,9 +57,9 @@ class StatsServiceTest {
     @DisplayName("최근 기록이 오래됐으면 streak=0")
     void 오래된기록_스트릭0() {
         Long userId = 2L;
-        Clock clock = Clock.fixed(Instant.parse("2026-08-20T15:00:00Z"), ZoneId.of("Asia/Seoul"));
+        Clock clock = Clock.fixed(Instant.parse("2026-08-20T19:00:00Z"), ZoneId.of("Asia/Seoul"));
         LocalDate today = LocalDate.now(clock);
-        StatsService statsService = new StatsService(diaryRepository, diaryTrackRepository, currentUserProvider, clock);
+        StatsService statsService = new StatsService(diaryRepository, diaryTrackRepository, currentUserProvider, new RecordDateProvider(clock));
         given(currentUserProvider.getCurrentUserId()).willReturn(userId);
         given(diaryRepository.countByUserId(userId)).willReturn(2L);
         given(diaryTrackRepository.countByDiaryUserId(userId)).willReturn(1L);
@@ -76,9 +77,9 @@ class StatsServiceTest {
     @DisplayName("연속 작성일은 월 경계를 넘어도 이어서 계산한다")
     void 연속작성_월경계_계산() {
         Long userId = 4L;
-        Clock clock = Clock.fixed(Instant.parse("2026-08-31T15:00:00Z"), ZoneId.of("Asia/Seoul")); // 2026-09-01 KST
+        Clock clock = Clock.fixed(Instant.parse("2026-08-31T19:00:00Z"), ZoneId.of("Asia/Seoul")); // 2026-09-01 04:00 KST
         LocalDate today = LocalDate.now(clock);
-        StatsService statsService = new StatsService(diaryRepository, diaryTrackRepository, currentUserProvider, clock);
+        StatsService statsService = new StatsService(diaryRepository, diaryTrackRepository, currentUserProvider, new RecordDateProvider(clock));
 
         given(currentUserProvider.getCurrentUserId()).willReturn(userId);
         given(diaryRepository.countByUserId(userId)).willReturn(3L);
@@ -93,22 +94,23 @@ class StatsServiceTest {
     }
 
     @Test
-    @DisplayName("오늘 여부 판단은 KST 날짜를 기준으로 조회한다")
-    void 오늘여부_KST기준() {
+    @DisplayName("새벽 1시에는 전날 기록이 오늘 기록이고 연속 기록도 이어진다")
+    void 새벽_전날기준() {
         Long userId = 5L;
-        Clock clock = Clock.fixed(Instant.parse("2026-08-31T15:30:00Z"), ZoneId.of("Asia/Seoul")); // 2026-09-01 00:30 KST
-        LocalDate kstToday = LocalDate.of(2026, 9, 1);
-        StatsService statsService = new StatsService(diaryRepository, diaryTrackRepository, currentUserProvider, clock);
+        Clock clock = Clock.fixed(Instant.parse("2026-08-31T16:00:00Z"), ZoneId.of("Asia/Seoul")); // 2026-09-01 01:00 KST
+        LocalDate recordToday = LocalDate.of(2026, 8, 31);
+        StatsService statsService = new StatsService(diaryRepository, diaryTrackRepository, currentUserProvider, new RecordDateProvider(clock));
 
         given(currentUserProvider.getCurrentUserId()).willReturn(userId);
         given(diaryRepository.countByUserId(userId)).willReturn(0L);
         given(diaryTrackRepository.countByDiaryUserId(userId)).willReturn(0L);
-        given(diaryRepository.existsByUserIdAndDiaryDate(userId, kstToday)).willReturn(true);
-        given(diaryRepository.findDiaryDatesByUserIdOrderByDiaryDateDesc(userId)).willReturn(List.of());
+        given(diaryRepository.existsByUserIdAndDiaryDate(userId, recordToday)).willReturn(true);
+        given(diaryRepository.findDiaryDatesByUserIdOrderByDiaryDateDesc(userId)).willReturn(List.of(recordToday, recordToday.minusDays(1)));
 
         StatsResponse res = statsService.getStats();
 
         assertThat(res.todayWritten()).isTrue();
-        verify(diaryRepository).existsByUserIdAndDiaryDate(userId, kstToday);
+        assertThat(res.currentStreak()).isEqualTo(2L);
+        verify(diaryRepository).existsByUserIdAndDiaryDate(userId, recordToday);
     }
 }

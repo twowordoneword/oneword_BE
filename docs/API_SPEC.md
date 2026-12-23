@@ -70,6 +70,19 @@ Spring Boot 백엔드(`musing_BE`)용 REST API 명세. 프론트(Flutter) 핸드
 
 > 길이 제한은 DB 컬럼과 같습니다. 넘으면 저장 전에 `VALIDATION_ERROR`(400)로 거절합니다.
 
+### 0.6 기록의 "오늘"
+
+**하루는 새벽 4시(KST)에 바뀝니다.** 04:00부터 다음 날 03:59:59까지가 하루이고, 기록 날짜는 `현재 KST 시각 - 4시간`의 날짜입니다.
+
+| KST 시각 | 오늘 |
+|---|---|
+| 12/22 23:59 | 12/22 |
+| 12/23 00:30 | 12/22 |
+| 12/23 03:59 | 12/22 |
+| 12/23 04:00 | 12/23 |
+
+받기·다시 뽑기, 미래 날짜 검사, 통계가 모두 이 기준을 씁니다. 클라이언트도 같은 규칙으로 날짜를 보내야 합니다. `createdAt`과 토큰 만료는 실제 시각입니다.
+
 ---
 
 ## 1. 인증 (Auth)
@@ -225,11 +238,11 @@ Spring Boot 백엔드(`musing_BE`)용 REST API 명세. 프론트(Flutter) 핸드
 | 상황 | 응답 |
 |---|---|
 | `pick` 누락·잘못된 값 | **400** `VALIDATION_ERROR` |
-| 미래 날짜 | **400** `FUTURE_DATE_NOT_ALLOWED` |
+| 미래 날짜 (오늘은 0.6 기준) | **400** `FUTURE_DATE_NOT_ALLOWED` |
 | 그날 받은 곡이 없음 / 다시 뽑지 않았는데 `SECOND` | **409** `RECOMMENDATION_NOT_ISSUED` |
 | 이미 저장함 | **409** `DIARY_ALREADY_EXISTS` |
 
-> 오늘인지 검사하지 않습니다. 23:59에 받고 00:01에 저장해도 그날 받은 곡이 있으면 그날 기록이 됩니다.
+> 오늘인지 검사하지 않습니다. 03:59에 받고 04:01에 저장해도 그날 받은 곡이 있으면 그날 기록이 됩니다.
 > 기분·날씨·한마디는 기기에만 저장합니다.
 
 ### 2.4 일기 수정 (제거됨)
@@ -313,7 +326,7 @@ POST /diaries {date, pick}            → 기록 저장                  (S7)
 ### 3.1 그날 상태 조회
 `GET /api/v1/recommendations/{date}`  · 인증 필요 — **200** + 3.0. 받은 적 없으면 `picks: []`.
 
-앱을 열 때 오늘 날짜로 불러 어느 화면(S4·S5·S6·S7)을 띄울지 정합니다.
+앱을 열 때 오늘(0.6) 날짜로 불러 어느 화면(S4·S5·S6·S7)을 띄울지 정합니다.
 
 ### 3.2 오늘의 곡 받기
 `POST /api/v1/recommendations/{date}`  · 인증 필요
@@ -335,7 +348,7 @@ POST /diaries {date, pick}            → 기록 저장                  (S7)
 
 | 상황 | 응답 |
 |---|---|
-| `date`가 오늘(KST)이 아님 | **400** `NOT_TODAY` |
+| `date`가 오늘(0.6)이 아님 | **400** `NOT_TODAY` |
 | `mood`·`weather` 누락·잘못된 값 | **400** `VALIDATION_ERROR` |
 | 이미 저장함 | **409** `DIARY_ALREADY_EXISTS` |
 | 추천할 곡이 없음 | **503** `RECOMMENDATION_UNAVAILABLE` — 아무것도 남지 않으므로 그대로 재시도 |
@@ -349,7 +362,7 @@ POST /diaries {date, pick}            → 기록 저장                  (S7)
 
 | 상황 | 응답 |
 |---|---|
-| `date`가 오늘(KST)이 아님 | **400** `NOT_TODAY` |
+| `date`가 오늘(0.6)이 아님 | **400** `NOT_TODAY` |
 | 아직 받지 않음 | **409** `RECOMMENDATION_NOT_ISSUED` |
 | 이미 저장함 | **409** `DIARY_ALREADY_EXISTS` |
 | 기록을 지운 뒤 다시 받은 날이라 횟수가 없음 | **409** `REROLL_LIMIT_EXCEEDED` |
@@ -414,7 +427,7 @@ POST /diaries {date, pick}            → 기록 저장                  (S7)
 - `totalMusic`은 **아카이브(2.6)에 보이는 개수와 같다.** 추천곡도 그날 기록의 일부로 함께 세므로
   `MY`만 세지 않는다. 일기 수가 아니라 **곡 연결 수**라서, 한 일기에 곡이 둘이면 2로 센다.
 - 집계 범위는 **전체 기간**(all-time)이며 `month` 쿼리 파라미터는 받지 않는다.
-- `todayWritten` 및 `currentStreak`의 날짜 기준은 **KST(Asia/Seoul)** 이다.
+- `todayWritten` 및 `currentStreak`의 "오늘"은 **새벽 4시(KST)에 바뀐다**(0.6).
 - `currentStreak`는 최신 작성일이 오늘 또는 어제일 때만 시작되며, 월 경계를 넘어도 날짜가 연속이면 이어서 계산한다.
 
 ---

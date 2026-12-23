@@ -2,6 +2,7 @@ package com.example.musing_BE.diary.service;
 
 import com.example.musing_BE.common.exception.BusinessException;
 import com.example.musing_BE.common.exception.ErrorCode;
+import com.example.musing_BE.common.time.RecordDateProvider;
 import com.example.musing_BE.diary.domain.TrackRole;
 import com.example.musing_BE.diary.dto.DiaryDetailResponse;
 import com.example.musing_BE.diary.dto.DiaryCreateRequest;
@@ -24,7 +25,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.YearMonth;
-import java.time.ZoneId;
 import java.util.List;
 
 @Service
@@ -37,9 +37,7 @@ public class DiaryService {
     private final DailyRecommendationRepository dailyRecommendationRepository;
     private final UserRepository userRepository;
     private final CurrentUserProvider currentUserProvider;
-
-    /** 일기 날짜 기준 타임존 (KST) */
-    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+    private final RecordDateProvider recordDateProvider;
 
     /** 월별 기록 조회 (캘린더). month = "YYYY-MM" */
     public MonthlyDiaryResponse getMonthly(String month) {
@@ -89,7 +87,7 @@ public class DiaryService {
      * 기록 저장 — 그날 받은 추천곡 중 고른 쪽을 기록으로 남긴다.
      *
      * <p>오늘인지 검사하지 않는다. 추천 상태가 있다는 것이 곧 그날 받았다는 뜻이라,
-     * 23:59에 받고 00:01에 저장해도 그날 기록으로 남는다.
+     * 03:59에 받고 04:01에 저장해도 그날 기록으로 남는다.
      */
     @Transactional
     public DiaryDetailResponse create(DiaryCreateRequest req) {
@@ -133,9 +131,9 @@ public class DiaryService {
 
     // ----- helpers -----
 
-    /** 미래 날짜 일기 작성 차단. 오늘(KST)까지만 허용. */
+    /** 미래 날짜 일기 작성 차단. 오늘까지만 허용(하루는 새벽 4시에 바뀐다). */
     private void validateNotFuture(LocalDate date) {
-        if (date.isAfter(LocalDate.now(KST))) {
+        if (date.isAfter(recordDateProvider.today())) {
             throw new BusinessException(ErrorCode.FUTURE_DATE_NOT_ALLOWED);
         }
     }
