@@ -75,6 +75,8 @@ TrackInfo {
 
 ## 6. 제안 백엔드 스펙 (초안)
 
+> 백엔드를 시작할 때 쓴 초안이다. 현재 계약은 `docs/API_SPEC.md`를 따른다.
+
 ### ERD
 - **User** (id, email, nickname, provider, provider_id, created_at)
 - **Diary** (id, user_id FK, date, title, body, mood, weather, created_at, updated_at) — user_id+date 유니크

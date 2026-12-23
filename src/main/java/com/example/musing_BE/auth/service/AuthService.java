@@ -8,6 +8,7 @@ import com.example.musing_BE.common.exception.BusinessException;
 import com.example.musing_BE.common.exception.ErrorCode;
 import com.example.musing_BE.diary.repository.DiaryRepository;
 import com.example.musing_BE.diary.repository.DiaryTrackRepository;
+import com.example.musing_BE.recommendation.repository.DailyRecommendationRepository;
 import com.example.musing_BE.security.CurrentUserProvider;
 import com.example.musing_BE.user.entity.User;
 import com.example.musing_BE.user.repository.UserRepository;
@@ -27,6 +28,7 @@ public class AuthService {
     private final CurrentUserProvider currentUserProvider;
     private final DiaryRepository diaryRepository;
     private final DiaryTrackRepository diaryTrackRepository;
+    private final DailyRecommendationRepository dailyRecommendationRepository;
 
     /**
      * 메서드 전체를 트랜잭션으로 묶지 않는다. 소셜 검증은 외부 네트워크 호출이라 응답이 늦어질 수
@@ -86,6 +88,7 @@ public class AuthService {
         refreshTokenStore.revokeAll(userId);
         diaryTrackRepository.deleteByDiaryUserId(userId);
         diaryRepository.deleteByUserId(userId);
+        dailyRecommendationRepository.deleteByUserId(userId);
         userRepository.deleteById(userId);
     }
 

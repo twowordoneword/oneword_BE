@@ -9,20 +9,18 @@ import com.example.musing_BE.recommendation.domain.MoodWeatherSeasonMapper;
 import com.example.musing_BE.recommendation.domain.ScoringWeights;
 import com.example.musing_BE.recommendation.domain.TrackScorer;
 import com.example.musing_BE.recommendation.dto.CandidateTrack;
-import com.example.musing_BE.recommendation.dto.RecommendationResponse;
-import com.example.musing_BE.security.CurrentUserProvider;
 import com.example.musing_BE.track.domain.KoreanText;
 import com.example.musing_BE.track.repository.TrackRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -31,7 +29,7 @@ import java.util.Set;
  * <pre>
  * 1. 목표 감정 좌표 계산        (기분 + 날씨 + 계절 → 실제 분포로 보정)
  * 2. tracks에서 후보 조회        감정값 있는 곡 — 없으면 재생 가능한 곡으로 폴백
- * 3. 최근 추천 곡 제외           14일 이내
+ * 3. 최근 추천 곡 제외           14일 이내 (+ 다시 뽑기면 처음 곡)
  * 4. 점수 정렬                   거리 − 취향·한국곡 가산점
  * 5. 상위 30곡 중 고정 시드 선택  같은 조건이면 같은 곡
  * </pre>
@@ -44,7 +42,6 @@ import java.util.Set;
 public class RecommendationService {
 
     private final TrackRepository trackRepository;
-    private final CurrentUserProvider currentUserProvider;
     private final MoodWeatherSeasonMapper mapper;
     private final EmotionCalibrator calibrator;
     private final TrackScorer scorer;
@@ -55,11 +52,18 @@ public class RecommendationService {
     @Value("${musing.recommendation.match-seed-language:true}")
     private boolean matchSeedLanguage;
 
-    @Transactional(readOnly = true)
-    public RecommendationResponse recommend(Mood mood, Weather weather, LocalDate date,
-                                            String seedName, String seedArtist) {
-        Long userId = currentUserProvider.getCurrentUserId();
-
+    /**
+     * 조건에 맞는 곡 하나를 고른다. 상태는 갖지 않는다 — 받은 곡을 기억하는 일은
+     * {@link DailyRecommendationService}가 한다.
+     *
+     * @param excludeIds 반드시 빼야 하는 곡. 다시 뽑기에서 처음 곡을 빼는 데 쓴다.
+     *                   최근 추천 제외와 달리, 빼고 나서 후보가 없으면 포기하지 않고 빈 값을 낸다.
+     * @param salt       같은 조건이라도 다른 자리를 고르게 하는 값. 처음 받기는 {@code null}
+     * @return 고른 곡. 후보가 하나도 없으면 빈 값
+     */
+    public Optional<CandidateTrack> pick(Long userId, Mood mood, Weather weather, LocalDate date,
+                                         String seedName, String seedArtist,
+                                         Set<Long> excludeIds, String salt) {
         // 1) 목표 감정 좌표 — 개념 좌표를 실제 곡 분포에 맞춰 보정한다
         EmotionPoint target = calibrator.calibrate(mapper.target(mood, weather, date));
 
@@ -70,25 +74,31 @@ public class RecommendationService {
             candidates = trackRepository.findPlayable();
             log.debug("감정값이 있는 곡이 없어 폴백 — 후보 {}곡", candidates.size());
         }
+
+        // 3) 꼭 빼야 하는 곡 — 다시 뽑기에서 처음 곡이 또 나오지 않도록
+        if (!excludeIds.isEmpty()) {
+            candidates = candidates.stream().filter(c -> !excludeIds.contains(c.id())).toList();
+        }
         if (candidates.isEmpty()) {
-            return new RecommendationResponse(null);   // 배치 전이면 줄 곡이 없다
+            return Optional.empty();   // 배치 전이면 줄 곡이 없다
         }
 
-        // 3) seed와 같은 언어권으로 좁히기 — 한국 곡을 넣으면 한국 곡이 나오도록
+        // 4) seed와 같은 언어권으로 좁히기 — 한국 곡을 넣으면 한국 곡이 나오도록
         candidates = matchLanguage(candidates, seedArtist);
 
-        // 4) 최근 추천 곡 제외
+        // 5) 최근 추천 곡 제외
         candidates = excludeRecent(userId, candidates, date);
 
-        // 5) 점수 정렬 → 상위 K
+        // 6) 점수 정렬 → 상위 K
         List<CandidateTrack> pool = rankable
                 ? topByScore(candidates, target, weather, seedArtist, seedName)
                 : candidates;
 
-        // 6) 같은 조건이면 같은 곡
+        // 7) 같은 조건이면 같은 곡. salt가 있으면 같은 조건에서도 다른 자리를 고른다
         String seedKey = "%d|%s|%s|%s".formatted(userId, date, mood.name(), weather.name());
+        if (salt != null) seedKey += "|" + salt;
         int index = picker.pickIndex(seedKey, pool.size());
-        return new RecommendationResponse(pool.get(index).toTrackInfo());
+        return Optional.of(pool.get(index));
     }
 
     /**

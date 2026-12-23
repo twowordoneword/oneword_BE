@@ -2,24 +2,27 @@ package com.example.musing_BE.diary.service;
 
 import com.example.musing_BE.common.exception.BusinessException;
 import com.example.musing_BE.common.exception.ErrorCode;
-import com.example.musing_BE.diary.domain.Mood;
-import com.example.musing_BE.diary.domain.Weather;
-import com.example.musing_BE.diary.dto.DiaryUpsertRequest;
-import com.example.musing_BE.diary.dto.TrackDto;
-import com.example.musing_BE.user.entity.User;
+import com.example.musing_BE.diary.dto.DiaryCreateRequest;
+import com.example.musing_BE.diary.dto.DiaryDetailResponse;
+import com.example.musing_BE.diary.entity.Diary;
 import com.example.musing_BE.diary.repository.DiaryRepository;
+import com.example.musing_BE.recommendation.domain.Pick;
+import com.example.musing_BE.recommendation.entity.DailyRecommendation;
+import com.example.musing_BE.recommendation.repository.DailyRecommendationRepository;
 import com.example.musing_BE.security.CurrentUserProvider;
 import com.example.musing_BE.track.entity.Track;
-import com.example.musing_BE.track.repository.TrackRepository;
-import com.example.musing_BE.track.service.TrackResolver;
+import com.example.musing_BE.user.entity.User;
 import com.example.musing_BE.user.repository.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.dao.DataIntegrityViolationException;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+import org.springframework.beans.BeanUtils;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -30,58 +33,95 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 @DisplayName("DiaryService 비즈니스 로직 테스트")
 class DiaryServiceTest {
 
     @Mock DiaryRepository diaryRepository;
-    @Mock TrackRepository trackRepository;
+    @Mock DailyRecommendationRepository dailyRecommendationRepository;
     @Mock UserRepository userRepository;
     @Mock CurrentUserProvider currentUserProvider;
-    @Mock TrackResolver trackResolver;
     @InjectMocks DiaryService diaryService;
 
     private final LocalDate TODAY = LocalDate.now(ZoneId.of("Asia/Seoul"));
     private final LocalDate PAST = LocalDate.of(2020, 1, 1);
 
-    private DiaryUpsertRequest req(LocalDate date) {
-        return new DiaryUpsertRequest(date, "제목", "본문", Mood.JOY, Weather.SUNNY, null, null);
-    }
+    private final Track seed = Track.builder().name("요즘 듣는 노래").artist("내 가수").build();
+    private final Track first = Track.builder().name("처음 곡").artist("가수A").build();
+    private final Track second = Track.builder().name("다시 뽑은 곡").artist("가수B").build();
 
-    /**
-     * 서로 다른 사용자가 같은 곡을 동시에 처음 저장하면 조회-저장 사이에서 유니크 제약에 걸린다.
-     * 그때 요청이 실패로 끝나면 안 되고, 이미 만들어진 행을 재조회해 이어가야 한다.
-     */
-    @Test
-    @DisplayName("곡 저장이 유니크 충돌로 실패하면 새 트랜잭션에서 재조회해 이어간다")
-    void 곡_동시저장_충돌시_재시도() {
+    @BeforeEach
+    void setUp() {
         given(currentUserProvider.getCurrentUserId()).willReturn(1L);
-        given(diaryRepository.existsByUserIdAndDiaryDate(anyLong(), any())).willReturn(false);
         given(userRepository.findById(1L)).willReturn(Optional.of(
                 User.create("a@musing.app", "nick", "kakao", "pid")));
-        given(trackResolver.resolveId(any(TrackDto.class)))
-                .willThrow(new DataIntegrityViolationException("uq_tracks_name_artist"))
-                .willReturn(42L);
-        given(trackRepository.getReferenceById(42L)).willReturn(Track.builder()
-                .name("밤편지").artist("아이유").build());
         given(diaryRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
+    }
 
-        DiaryUpsertRequest request = new DiaryUpsertRequest(
-                PAST, "제목", "본문", Mood.JOY, Weather.SUNNY,
-                new TrackDto(null, "밤편지", "아이유", null, null, null), null);
+    private DailyRecommendation state() {
+        return BeanUtils.instantiateClass(DailyRecommendation.class);
+    }
 
-        assertThat(diaryService.create(request)).isNotNull();
-        verify(trackResolver, times(2)).resolveId(any(TrackDto.class));
+    private void givenState(DailyRecommendation state) {
+        given(dailyRecommendationRepository.findForUpdate(anyLong(), any())).willReturn(Optional.of(state));
+    }
+
+    @Test
+    @DisplayName("처음 곡을 고르면 그 곡과 그때의 나의 음악으로 기록한다")
+    void 처음곡_저장() {
+        DailyRecommendation state = state();
+        state.issueFirst(first, seed);
+        givenState(state);
+
+        DiaryDetailResponse res = diaryService.create(new DiaryCreateRequest(PAST, Pick.FIRST));
+
+        assertThat(res.todayTrack().name()).isEqualTo("처음 곡");
+        assertThat(res.myTrack().name()).isEqualTo("요즘 듣는 노래");
+    }
+
+    @Test
+    @DisplayName("다시 뽑은 곡을 고르면 그 곡으로 기록하고, 나의 음악이 없었으면 비워 둔다")
+    void 다시뽑은곡_저장() {
+        DailyRecommendation state = state();
+        state.issueFirst(first, seed);
+        state.reroll(second, null);
+        givenState(state);
+
+        DiaryDetailResponse res = diaryService.create(new DiaryCreateRequest(PAST, Pick.SECOND));
+
+        assertThat(res.todayTrack().name()).isEqualTo("다시 뽑은 곡");
+        assertThat(res.myTrack()).isNull();
+    }
+
+    @Test
+    @DisplayName("추천을 받지 않은 날은 RECOMMENDATION_NOT_ISSUED")
+    void 추천없음_차단() {
+        given(dailyRecommendationRepository.findForUpdate(anyLong(), any())).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> diaryService.create(new DiaryCreateRequest(PAST, Pick.FIRST)))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.RECOMMENDATION_NOT_ISSUED));
+    }
+
+    @Test
+    @DisplayName("다시 뽑지 않았는데 SECOND를 고르면 RECOMMENDATION_NOT_ISSUED")
+    void 없는쪽_선택_차단() {
+        DailyRecommendation state = state();
+        state.issueFirst(first, null);
+        givenState(state);
+
+        assertThatThrownBy(() -> diaryService.create(new DiaryCreateRequest(PAST, Pick.SECOND)))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.RECOMMENDATION_NOT_ISSUED));
     }
 
     @Test
     @DisplayName("미래 날짜로 작성하면 FUTURE_DATE_NOT_ALLOWED")
     void 미래날짜_작성_차단() {
-        given(currentUserProvider.getCurrentUserId()).willReturn(1L);
-        assertThatThrownBy(() -> diaryService.create(req(TODAY.plusDays(1))))
+        assertThatThrownBy(() -> diaryService.create(new DiaryCreateRequest(TODAY.plusDays(1), Pick.FIRST)))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.FUTURE_DATE_NOT_ALLOWED));
     }
@@ -89,34 +129,41 @@ class DiaryServiceTest {
     @Test
     @DisplayName("같은 날짜에 이미 일기가 있으면 DIARY_ALREADY_EXISTS")
     void 같은날짜_중복_차단() {
-        given(currentUserProvider.getCurrentUserId()).willReturn(1L);
+        DailyRecommendation state = state();
+        state.issueFirst(first, null);
+        givenState(state);
         given(diaryRepository.existsByUserIdAndDiaryDate(anyLong(), any())).willReturn(true);
 
-        assertThatThrownBy(() -> diaryService.create(req(PAST)))
+        assertThatThrownBy(() -> diaryService.create(new DiaryCreateRequest(PAST, Pick.FIRST)))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.DIARY_ALREADY_EXISTS));
     }
 
     @Test
+    @DisplayName("기록을 지우면 곡 칸은 비우고 다시 뽑기 사용 여부는 남긴다")
+    void 삭제하면_곡칸만_비운다() {
+        Diary diary = Diary.create(User.create("a@musing.app", "nick", "kakao", "pid"), PAST);
+        given(diaryRepository.findByUserIdAndDiaryDate(anyLong(), any())).willReturn(Optional.of(diary));
+        DailyRecommendation state = state();
+        state.issueFirst(first, seed);
+        state.reroll(second, null);
+        givenState(state);
+
+        diaryService.delete(PAST);
+
+        verify(diaryRepository).delete(diary);
+        assertThat(state.hasFirst()).isFalse();
+        assertThat(state.hasSecond()).isFalse();
+        assertThat(state.isRerollUsed()).isTrue();
+    }
+
+    @Test
     @DisplayName("없는 날짜 조회하면 DIARY_NOT_FOUND")
     void 없는날짜_조회_404() {
-        given(currentUserProvider.getCurrentUserId()).willReturn(1L);
         given(diaryRepository.findByUserIdAndDiaryDate(anyLong(), any())).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> diaryService.getByDate(PAST))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.DIARY_NOT_FOUND));
-    }
-
-    @Test
-    @DisplayName("수정 시 경로 날짜와 바디 날짜가 다르면 VALIDATION_ERROR")
-    void 수정_날짜불일치_400() {
-        given(currentUserProvider.getCurrentUserId()).willReturn(1L);
-        LocalDate pathDate = LocalDate.of(2020, 1, 1);
-        DiaryUpsertRequest bodyReq = req(LocalDate.of(2020, 1, 2)); // 다른 날짜
-
-        assertThatThrownBy(() -> diaryService.update(pathDate, bodyReq))
-                .isInstanceOfSatisfying(BusinessException.class,
-                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.VALIDATION_ERROR));
     }
 }

@@ -34,10 +34,11 @@ Spring Boot 백엔드(`musing_BE`)용 REST API 명세. 프론트(Flutter) 핸드
 | 404 | 리소스 없음 |
 | 409 | 충돌(같은 날짜 일기 중복 등) |
 | 500 | 서버 오류 |
+| 503 | 일시적으로 처리 불가(추천 후보 없음 등) — 잠시 후 재시도 |
 
 ### 0.3 공통 에러 코드
 
-`VALIDATION_ERROR`, `UNAUTHORIZED`, `FORBIDDEN`, `UNSUPPORTED_PROVIDER`, `INVALID_SOCIAL_TOKEN`, `INVALID_REFRESH_TOKEN`, `USER_NOT_FOUND`, `DIARY_NOT_FOUND`, `DIARY_ALREADY_EXISTS`, `FUTURE_DATE_NOT_ALLOWED`, `DATA_CONFLICT`, `RATE_LIMIT_EXCEEDED`, `EXTERNAL_API_ERROR`, `EXTERNAL_API_TIMEOUT`, `EXTERNAL_API_UNAVAILABLE`, `INTERNAL_ERROR`.
+`VALIDATION_ERROR`, `UNAUTHORIZED`, `FORBIDDEN`, `UNSUPPORTED_PROVIDER`, `INVALID_SOCIAL_TOKEN`, `INVALID_REFRESH_TOKEN`, `USER_NOT_FOUND`, `DIARY_NOT_FOUND`, `DIARY_ALREADY_EXISTS`, `FUTURE_DATE_NOT_ALLOWED`, `NOT_TODAY`, `RECOMMENDATION_NOT_ISSUED`, `REROLL_LIMIT_EXCEEDED`, `RECOMMENDATION_UNAVAILABLE`, `DATA_CONFLICT`, `RATE_LIMIT_EXCEEDED`, `EXTERNAL_API_ERROR`, `EXTERNAL_API_TIMEOUT`, `EXTERNAL_API_UNAVAILABLE`, `INTERNAL_ERROR`.
 
 > `DATA_CONFLICT`(409)는 일기 중복 외의 DB 제약 충돌입니다. 대개 같은 요청이 동시에 두 번
 > 들어온 경우이므로, 클라이언트는 한 번 재시도하면 됩니다.
@@ -50,8 +51,9 @@ Spring Boot 백엔드(`musing_BE`)용 REST API 명세. 프론트(Flutter) 핸드
 | `weather` | `맑음` `흐림` `비` `눈` `바람` |
 | `provider` | `kakao` `naver` `google` `apple` |
 | `track role` | `MY` `RECOMMENDED` |
+| `pick` | `FIRST`(처음 받은 곡) `SECOND`(다시 뽑은 곡) |
 
-> `mood`/`weather`는 **한글 문자열 그대로** 주고받습니다(추천 태그 매핑 키).
+> `mood`/`weather`는 **추천 요청(3장) 본문에만** 쓰며 한글 문자열 그대로 주고받습니다(추천 태그 매핑 키). 곡을 고르는 데만 쓰고 **서버에 저장하지 않습니다** — 추천 상태(3장)에도 남지 않습니다.
 
 ### 0.5 공통 모델 — TrackInfo
 
@@ -155,7 +157,7 @@ Spring Boot 백엔드(`musing_BE`)용 REST API 명세. 프론트(Flutter) 핸드
 ```
 
 ### 1.5 회원 탈퇴 (계정 삭제)
-`DELETE /api/v1/auth/withdraw`  · 인증 필요 — 사용자 계정과 **모든 개인 데이터**(일기·곡 연결·리프레시 토큰)를 삭제. FK `ON DELETE CASCADE`로 하위 일괄 정리. **204**.
+`DELETE /api/v1/auth/withdraw`  · 인증 필요 — 사용자 계정과 **모든 개인 데이터**(일기·곡 연결·추천 상태·리프레시 토큰)를 삭제. FK `ON DELETE CASCADE`로 하위 일괄 정리. **204**.
 > 🍎 **App Store 5.1.1**: 계정 생성을 지원하는 앱은 **앱 내 계정 삭제**를 반드시 제공(비활성화만으론 리젝). 삭제는 앱에서 쉽게 찾을 수 있어야 하며 개인 데이터까지 지워야 함.
 
 ---
@@ -176,12 +178,10 @@ Spring Boot 백엔드(`musing_BE`)용 REST API 명세. 프론트(Flutter) 핸드
     "days": [
       {
         "date": "2026-08-02",
-        "hasDiary": true,
-        "hasMusic": true,
-        "coverArtworkUrl": "https://...600x600.jpg", // MY 우선, 없으면 RECOMMENDED, 둘 다 없으면 null
-        "mood": "기쁨"
+        "hasMusic": true,                            // 직접 고른 곡(MY)이 있는지
+        "coverArtworkUrl": "https://...600x600.jpg" // MY 우선, 없으면 RECOMMENDED
       },
-      { "date": "2026-08-03", "hasDiary": false, "hasMusic": true, "coverArtworkUrl": "https://...", "mood": null }
+      { "date": "2026-08-03", "hasMusic": false, "coverArtworkUrl": "https://..." }
     ]
   }
 }
@@ -198,10 +198,6 @@ Spring Boot 백엔드(`musing_BE`)용 REST API 명세. 프론트(Flutter) 핸드
   "data": {
     "id": 101,
     "date": "2026-08-02",
-    "title": "여름의 끝",
-    "body": "오늘은 바람이 선선했다.",
-    "mood": "평온",
-    "weather": "바람",
     "myTrack": { "id": 12, "name": "밤편지", "artist": "아이유", "album": "밤편지", "artworkUrl": "...", "previewUrl": "..." },
     "todayTrack": { "id": 33, "name": "Through the Night", "artist": "IU", "album": "...", "artworkUrl": "...", "previewUrl": "..." },
     "createdAt": "2026-08-02T21:10:00Z",
@@ -211,31 +207,39 @@ Spring Boot 백엔드(`musing_BE`)용 REST API 명세. 프론트(Flutter) 핸드
 ```
 없으면 **404** `DIARY_NOT_FOUND`.
 
-### 2.3 일기 작성
+### 2.3 일기 작성 (오늘의 곡 저장)
 `POST /api/v1/diaries`  · 인증 필요
+
+그날 받은 추천곡(3장) 중 하나를 골라 기록합니다. **곡 정보를 직접 보내지 않습니다** — 곡과 나의 음악은
+서버가 기억한 추천 상태에서 가져옵니다. 직접 받으면 추천받지 않은 곡도 기록할 수 있어 다시 뽑기 제한이 무의미해집니다.
 
 **Request**
 ```jsonc
 {
-  "date": "2026-08-02",       // 필수
-  "title": "여름의 끝",         // 선택
-  "body": "오늘은 바람이...",    // 선택
-  "mood": "평온",              // 필수 (8종)
-  "weather": "바람",           // 필수 (5종)
-  "myTrack": {                // 선택 — 사용자가 고른 곡
-    "name": "밤편지", "artist": "아이유", "album": "밤편지",
-    "artworkUrl": "...", "previewUrl": "..."
-  },
-  "todayTrack": { "name": "...", "artist": "..." } // 선택 — 추천 결과를 함께 저장
+  "date": "2026-08-02",   // 필수
+  "pick": "SECOND"        // 필수 — FIRST(처음 곡) | SECOND(다시 뽑은 곡)
 }
 ```
-**Response 201** — 2.2와 동일한 상세 객체. 같은 날짜 존재 시 **409** `DIARY_ALREADY_EXISTS`.
+**Response 201** — 2.2와 동일한 상세 객체. `myTrack`은 고른 곡을 받을 때 함께 보낸 나의 음악(없으면 `null`).
 
-### 2.4 일기 수정
-`PUT /api/v1/diaries/{date}`  · 인증 필요 — 2.3과 동일 바디(부분 수정 시 PATCH 아닌 전체 교체). **200** 상세 반환.
+| 상황 | 응답 |
+|---|---|
+| `pick` 누락·잘못된 값 | **400** `VALIDATION_ERROR` |
+| 미래 날짜 | **400** `FUTURE_DATE_NOT_ALLOWED` |
+| 그날 받은 곡이 없음 / 다시 뽑지 않았는데 `SECOND` | **409** `RECOMMENDATION_NOT_ISSUED` |
+| 이미 저장함 | **409** `DIARY_ALREADY_EXISTS` |
+
+> 오늘인지 검사하지 않습니다. 23:59에 받고 00:01에 저장해도 그날 받은 곡이 있으면 그날 기록이 됩니다.
+> 기분·날씨·한마디는 기기에만 저장합니다.
+
+### 2.4 일기 수정 (제거됨)
+저장된 곡은 고치지 않는 정책이라 `PUT /api/v1/diaries/{date}`를 없앴습니다. 호출하면 **405** `METHOD_NOT_ALLOWED`.
 
 ### 2.5 일기 삭제
 `DELETE /api/v1/diaries/{date}`  · 인증 필요 — **204**. 연결된 `diary_track`도 함께 삭제.
+
+같은 날 다시 받을 수 있도록 그날 추천 상태의 곡 칸도 비웁니다. **다시 뽑기 사용 여부는 남깁니다** — 지우고 다시 받는 것으로
+다시 뽑기 횟수를 늘릴 수 없습니다.
 
 
 ### 2.6 음악 아카이브
@@ -259,8 +263,7 @@ Spring Boot 백엔드(`musing_BE`)용 REST API 명세. 프론트(Flutter) 핸드
         "date": "2026-08-03",
         "name": "밤편지", "artist": "아이유", "album": "밤편지",
         "artworkUrl": "https://...", "previewUrl": "https://...",
-        "role": "MY",              // MY | RECOMMENDED
-        "mood": "평온"              // 그날 일기의 기분
+        "role": "MY"               // MY | RECOMMENDED
       }
     ],
     "nextCursor": "2026-08-03:41"  // 마지막 페이지면 null
@@ -273,31 +276,84 @@ Spring Boot 백엔드(`musing_BE`)용 REST API 명세. 프론트(Flutter) 핸드
 - 커서에 날짜뿐 아니라 id가 함께 들어가는 이유는, 같은 날짜에 곡이 둘일 때 페이지 경계가 그 사이를 지나면 곡이 누락되거나 중복되기 때문입니다.
 ---
 
-## 3. 추천 (Recommendation)
+## 3. 오늘의 곡 (Recommendation)
 
-### 3.1 추천곡 요청
-`GET /api/v1/recommendations`  · 인증 필요
+받은 곡을 **서버가 기억합니다.** 앱을 껐다 켜도 같은 곡이 보이고, 다시 뽑기는 하루 한 번으로 제한됩니다.
+알고리즘은 `RECOMMENDATION_STAGE2.md`.
 
-핸드오프 §5의 클라이언트 추천 로직을 서버로 이전 + Last.fm 의존 제거(상업 이용 불가). **감정 좌표(valence-arousal) 기반 매칭**으로 재설계. 알고리즘 상세는 `RECOMMENDATION.md`.
-
-> 🔒 **프라이버시**: 입력은 아래 정형 값(mood·weather·date·seed)뿐이며 **일기 제목·본문은 전송하지 않는다.**
-
-**Query**
-| 파라미터 | 필수 | 설명 |
-|---|---|---|
-| `mood` | ✅ | 8종 중 하나 |
-| `weather` | ✅ | 5종 중 하나 |
-| `date` | ✅ | `YYYY-MM-DD` (계절 판별용) |
-| `seedName` | ❌ | 나의 음악 곡명 |
-| `seedArtist` | ❌ | 나의 음악 가수(국내/해외 판별 + 유사 아티스트 풀) |
-
-**Response 200**
-```jsonc
-{ "success": true, "data": { "track": { "name": "...", "artist": "...", "album": "...", "artworkUrl": "...", "previewUrl": "..." } } }
 ```
-조건 불충족(후보 없음)이면 **200** + `data.track = null` 또는 **404** `RECOMMENDATION_EMPTY`. 외부 API 장애 시 **502** `EXTERNAL_API_ERROR`.
+GET  /recommendations/{오늘}          → picks: []                 (아직 안 받음 → S4)
+POST /recommendations/{오늘}          → picks: [FIRST]            (S5)
+POST /recommendations/{오늘}/reroll   → picks: [FIRST, SECOND]    (S6, 하루 1회)
+POST /diaries {date, pick}            → 기록 저장                  (S7)
+```
 
-> 서버 로직: ①국내/해외 판별(seedArtist 한글 여부 → kr/us) → ②기분·날씨·계절 → 목표 감정 좌표 + 후보 장르 → ③후보 수집(Apple Music RSS 장르 차트 + seed 아티스트/장르 via iTunes) → ④감정 좌표 거리 랭킹 + 캐스케이드(취향→기분→날씨→계절), 상위 K 중 랜덤 → ⑤iTunes 커버 보강(최대 5회 재추첨). 곡 감정값은 ReccoBeats에서 조회해 `tracks`에 캐싱.
+> 🔒 **프라이버시**: 기분·날씨는 **요청 본문**으로만 보냅니다(쿼리 문자열은 접근 로그에 남음). 곡을 고르는 데만 쓰고 저장하지 않으므로,
+> 앱을 다시 열었을 때 S5의 기분·날씨 표시는 **기기에 저장한 값**으로 되살려야 합니다.
+
+> 이전의 `GET /api/v1/recommendations?mood=...`(상태 없이 곡만 주던 API)는 **없앴습니다.** 남겨 두면 다시 뽑기 제한을 우회할 수 있습니다.
+
+### 3.0 공통 응답 — DailyRecommendation
+```jsonc
+{
+  "success": true,
+  "data": {
+    "date": "2026-11-13",
+    "picks": [                                   // 받은 순서. 안 받았으면 []
+      { "pick": "FIRST",  "myTrack": { /* TrackInfo */ }, "todayTrack": { /* TrackInfo */ } },
+      { "pick": "SECOND", "myTrack": null,               "todayTrack": { /* TrackInfo */ } }
+    ],
+    "rerollRemaining": 0,                        // 남은 다시 뽑기 (0 또는 1)
+    "recorded": false                            // 이 날 기록을 저장했는지
+  }
+}
+```
+- `myTrack`은 **그 곡을 받을 때** 보낸 나의 음악입니다. 다시 뽑을 때 나의 음악을 바꿨다면 두 곡의 `myTrack`이 다릅니다.
+
+### 3.1 그날 상태 조회
+`GET /api/v1/recommendations/{date}`  · 인증 필요 — **200** + 3.0. 받은 적 없으면 `picks: []`.
+
+앱을 열 때 오늘 날짜로 불러 어느 화면(S4·S5·S6·S7)을 띄울지 정합니다.
+
+### 3.2 오늘의 곡 받기
+`POST /api/v1/recommendations/{date}`  · 인증 필요
+
+```jsonc
+// Request
+{
+  "mood": "평온",          // 필수
+  "weather": "비",          // 필수
+  "myTrack": {              // 선택 — 나의 음악 (검색 결과 TrackInfo 그대로)
+    "name": "밤편지", "artist": "아이유", "album": "...", "artworkUrl": "...", "previewUrl": "..."
+  }
+}
+```
+**Response 200** — 3.0.
+
+- **이미 받았으면 새로 고르지 않고 처음 결과를 그대로 돌려줍니다.** 본문이 달라도 마찬가지입니다(재시도·앱 재시작 대비).
+- 기록을 지운 날은 다시 받을 수 있습니다(2.5).
+
+| 상황 | 응답 |
+|---|---|
+| `date`가 오늘(KST)이 아님 | **400** `NOT_TODAY` |
+| `mood`·`weather` 누락·잘못된 값 | **400** `VALIDATION_ERROR` |
+| 이미 저장함 | **409** `DIARY_ALREADY_EXISTS` |
+| 추천할 곡이 없음 | **503** `RECOMMENDATION_UNAVAILABLE` — 아무것도 남지 않으므로 그대로 재시도 |
+
+### 3.3 다시 뽑기
+`POST /api/v1/recommendations/{date}/reroll`  · 인증 필요 — 본문은 3.2와 같음("기분·날씨 바꿔서"면 바꾼 값, "그대로 뽑기"면 처음 값).
+
+**Response 200** — 3.0 (`picks` 두 개, `rerollRemaining: 0`). 처음 곡과 **반드시 다른 곡**이 나옵니다.
+
+- **이미 다시 뽑았으면 그 결과를 그대로 돌려줍니다**(응답을 놓친 재시도 대비).
+
+| 상황 | 응답 |
+|---|---|
+| `date`가 오늘(KST)이 아님 | **400** `NOT_TODAY` |
+| 아직 받지 않음 | **409** `RECOMMENDATION_NOT_ISSUED` |
+| 이미 저장함 | **409** `DIARY_ALREADY_EXISTS` |
+| 기록을 지운 뒤 다시 받은 날이라 횟수가 없음 | **409** `REROLL_LIMIT_EXCEEDED` |
+| 추천할 곡이 없음 | **503** `RECOMMENDATION_UNAVAILABLE` — 횟수는 줄지 않음 |
 
 ---
 
@@ -348,8 +404,7 @@ Spring Boot 백엔드(`musing_BE`)용 REST API 명세. 프론트(Flutter) 핸드
     "totalDiaries": 10,       // 전체 일기 수
     "totalMusic": 14,         // 기록에 담긴 곡 수 (MY + RECOMMENDED)
     "currentStreak": 3,       // 연속 작성 일수
-    "todayWritten": false,    // 오늘 일기 작성 여부
-    "topMood": "평온"          // 최다 기분(선택)
+    "todayWritten": false     // 오늘 일기 작성 여부
   }
 }
 ```
@@ -360,7 +415,6 @@ Spring Boot 백엔드(`musing_BE`)용 REST API 명세. 프론트(Flutter) 핸드
 - 집계 범위는 **전체 기간**(all-time)이며 `month` 쿼리 파라미터는 받지 않는다.
 - `todayWritten` 및 `currentStreak`의 날짜 기준은 **KST(Asia/Seoul)** 이다.
 - `currentStreak`는 최신 작성일이 오늘 또는 어제일 때만 시작되며, 월 경계를 넘어도 날짜가 연속이면 이어서 계산한다.
-- `topMood`는 일기가 없으면 `null` 이고, 최다 빈도 동률이면 기분 코드(한글) **가나다 오름차순**으로 1개를 선택한다.
 
 ---
 

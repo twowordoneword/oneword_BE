@@ -10,6 +10,11 @@ import com.example.musing_BE.common.exception.BusinessException;
 import com.example.musing_BE.common.exception.ErrorCode;
 import com.example.musing_BE.diary.repository.DiaryRepository;
 import com.example.musing_BE.diary.repository.DiaryTrackRepository;
+import com.example.musing_BE.recommendation.repository.DailyRecommendationRepository;
+import com.example.musing_BE.support.DailyRecommendationFixture;
+import com.example.musing_BE.track.repository.TrackRepository;
+import com.example.musing_BE.track.service.TrackResolver;
+import org.springframework.transaction.support.TransactionTemplate;
 import com.example.musing_BE.user.repository.UserRepository;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.AfterEach;
@@ -54,6 +59,14 @@ class AuthIntegrationTest {
     @Autowired
     DiaryTrackRepository diaryTrackRepository;
     @Autowired
+    DailyRecommendationRepository dailyRecommendationRepository;
+    @Autowired
+    TrackRepository trackRepository;
+    @Autowired
+    TrackResolver trackResolver;
+    @Autowired
+    TransactionTemplate transactionTemplate;
+    @Autowired
     RefreshTokenRepository refreshTokenRepository;
     @Autowired
     RefreshTokenHasher refreshTokenHasher;
@@ -87,6 +100,7 @@ class AuthIntegrationTest {
         refreshTokenRepository.deleteAll();
         diaryTrackRepository.deleteAll();
         diaryRepository.deleteAll();
+        dailyRecommendationRepository.deleteAll();
         userRepository.deleteAll();
     }
 
@@ -189,7 +203,7 @@ class AuthIntegrationTest {
     }
 
     @Test
-    @DisplayName("회원 탈퇴 시 사용자 일기, 곡 연결, 리프레시 토큰이 삭제된다")
+    @DisplayName("회원 탈퇴 시 사용자 일기, 곡 연결, 추천 상태, 리프레시 토큰이 삭제된다")
     void withdrawDeletesUserData() throws Exception {
         String isolatedSuffix = "withdraw-user-" + System.nanoTime();
         LoginTokens tokens = login(isolatedSuffix, null, "kakao");
@@ -197,23 +211,18 @@ class AuthIntegrationTest {
         String recoTrackName = "Reco Song-" + isolatedSuffix;
 
         LocalDate diaryDate = LocalDate.now().minusDays(1);
+        new DailyRecommendationFixture(dailyRecommendationRepository, trackRepository, trackResolver, transactionTemplate)
+                .issued(tokens.userId(), diaryDate, recoTrackName, "Reco Artist", myTrackName, "My Artist");
         String createBody = """
-                {
-                  "date":"%s",
-                  "title":"탈퇴 테스트",
-                  "body":"본문",
-                  "mood":"평온",
-                  "weather":"맑음",
-                  "myTrack":{"name":"%s","artist":"My Artist"},
-                  "todayTrack":{"name":"%s","artist":"Reco Artist"}
-                }
-                """.formatted(diaryDate, myTrackName, recoTrackName);
+                {"date":"%s","pick":"FIRST"}
+                """.formatted(diaryDate);
         createDiaryWithRetry(tokens.accessToken(), createBody);
 
         assertThat(userRepository.findById(tokens.userId())).isPresent();
         assertThat(diaryRepository.countByUserId(tokens.userId())).isEqualTo(1);
         assertThat(diaryTrackRepository.countByDiaryUserId(tokens.userId())).isEqualTo(2);
         assertThat(refreshTokenRepository.countByUserId(tokens.userId())).isEqualTo(1);
+        assertThat(dailyRecommendationRepository.findByUserIdAndRecDate(tokens.userId(), diaryDate)).isPresent();
 
         mvc.perform(delete("/api/v1/auth/withdraw")
                         .header("Authorization", bearer(tokens.accessToken())))
@@ -223,6 +232,7 @@ class AuthIntegrationTest {
         assertThat(diaryRepository.countByUserId(tokens.userId())).isZero();
         assertThat(diaryTrackRepository.countByDiaryUserId(tokens.userId())).isZero();
         assertThat(refreshTokenRepository.countByUserId(tokens.userId())).isZero();
+        assertThat(dailyRecommendationRepository.findByUserIdAndRecDate(tokens.userId(), diaryDate)).isEmpty();
     }
 
     @Test

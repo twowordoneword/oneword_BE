@@ -4,6 +4,5 @@ public record StatsResponse(
         long totalDiaries,
         long totalMusic,
         long currentStreak,
-        boolean todayWritten,
-        String topMood
+        boolean todayWritten
 ) {}
