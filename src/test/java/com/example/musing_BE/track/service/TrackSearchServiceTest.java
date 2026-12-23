@@ -14,8 +14,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -171,6 +173,58 @@ class TrackSearchServiceTest {
         assertThatThrownBy(() -> trackSearchService.search("아이유", 20))
                 .hasFieldOrPropertyWithValue("errorCode", ErrorCode.EXTERNAL_API_TIMEOUT);
         assertThat(trackSearchService.search("아이유", 20).results()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("찾은 결과는 오래, 0건과 한글 표기를 못 받은 결과는 짧게 기억한다")
+    void remembersOnlyCompleteResultsForLong() {
+        ReflectionTestUtils.setField(trackSearchService, "cacheTtlSeconds", 86_400L);
+        ReflectionTestUtils.setField(trackSearchService, "incompleteTtlSeconds", 60L);
+        given(itunesClient.searchSongs(anyString(), anyInt(), anyString())).willReturn(List.of());
+        given(itunesClient.searchCatalog("찾음", 20, "US")).willReturn(List.of(track(1L, "Good Day", "IU")));
+        given(itunesClient.searchCatalog("표기없음", 20, "US")).willReturn(List.of(track(2L, "Lilac", "IU")));
+        given(itunesClient.searchCatalog("없음", 20, "US")).willReturn(List.of());
+        given(itunesClient.lookupByIds(List.of(1L), "KR")).willReturn(List.of(track(1L, "좋은 날", "아이유")));
+        given(itunesClient.lookupByIds(List.of(2L), "KR")).willReturn(List.of());
+
+        // 0건을 먼저 찾아야 한국 스토어 건너뛰기와 무관하게 세 경우를 모두 지난다
+        trackSearchService.search("없음", 20);
+        trackSearchService.search("찾음", 20);
+        trackSearchService.search("표기없음", 20);
+
+        assertThat(secondsToExpiry("찾음")).isBetween(86_000L, 86_400L);
+        assertThat(secondsToExpiry("표기없음")).isBetween(1L, 60L);
+        assertThat(secondsToExpiry("없음")).isBetween(1L, 60L);
+    }
+
+    @Test
+    @DisplayName("캐시가 가득 차면 오래된 것부터 버리고 최근 검색은 남긴다")
+    void evictsOldestWhenFull() {
+        ReflectionTestUtils.setField(trackSearchService, "cacheTtlSeconds", 86_400L);
+        given(itunesClient.searchSongs(anyString(), anyInt(), anyString())).willReturn(List.of(
+                new TrackInfoResponse("밤편지", "아이유", "밤편지", "art", "preview")));
+
+        for (int i = 0; i <= 2_000; i++) {
+            trackSearchService.search("q" + i, 20);
+        }
+        assertThat(cache()).hasSizeLessThanOrEqualTo(2_000);
+
+        trackSearchService.search("q2000", 20);
+        verify(itunesClient, times(1)).searchSongs("q2000", 20, "KR");
+        trackSearchService.search("q0", 20);
+        verify(itunesClient, times(2)).searchSongs("q0", 20, "KR");
+    }
+
+    private Map<?, ?> cache() {
+        return (Map<?, ?>) ReflectionTestUtils.getField(trackSearchService, "cache");
+    }
+
+    private long secondsToExpiry(String query) {
+        Object entry = cache().entrySet().stream()
+                .filter(e -> query.equals(ReflectionTestUtils.getField(e.getKey(), "query")))
+                .findFirst().orElseThrow().getValue();
+        Instant expiresAt = (Instant) ReflectionTestUtils.getField(entry, "expiresAt");
+        return Duration.between(Instant.now(), expiresAt).toSeconds();
     }
 
     private static CollectedTrack track(Long id, String name, String artist) {

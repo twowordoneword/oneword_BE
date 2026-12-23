@@ -47,7 +47,8 @@ app:
 musing:
   track-search:
     cache:
-      ttl-seconds: 30
+      ttl-seconds: 86400          # 찾은 결과는 하루 기억(iTunes 분당 20콜 제한 대응)
+      incomplete-ttl-seconds: 60  # 0건이거나 한글 표기를 못 받은 결과는 짧게
     rate-limit:
       max-requests: 30
       window-seconds: 60
