@@ -11,6 +11,8 @@ public enum ErrorCode {
     DIARY_ALREADY_EXISTS(HttpStatus.CONFLICT, "DIARY_ALREADY_EXISTS", "이미 해당 날짜의 일기가 있습니다."),
     FUTURE_DATE_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "FUTURE_DATE_NOT_ALLOWED", "아직 오지 않은 날짜에는 일기를 쓸 수 없습니다."),
     NOT_TODAY(HttpStatus.BAD_REQUEST, "NOT_TODAY", "오늘의 곡은 오늘 날짜로만 받을 수 있습니다."),
+    MY_TRACK_CLOSED(HttpStatus.BAD_REQUEST, "MY_TRACK_CLOSED", "나의 음악은 그날에만 담을 수 있습니다."),
+    MY_TRACK_ALREADY_SET(HttpStatus.CONFLICT, "MY_TRACK_ALREADY_SET", "이미 담은 나의 음악은 바꿀 수 없습니다."),
     RECOMMENDATION_NOT_ISSUED(HttpStatus.CONFLICT, "RECOMMENDATION_NOT_ISSUED", "아직 받지 않은 추천곡입니다."),
     REROLL_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "REROLL_LIMIT_EXCEEDED", "오늘 다시 뽑기를 모두 썼습니다."),
     RECOMMENDATION_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "RECOMMENDATION_UNAVAILABLE", "지금은 추천할 곡이 없습니다. 잠시 후 다시 시도해주세요."),

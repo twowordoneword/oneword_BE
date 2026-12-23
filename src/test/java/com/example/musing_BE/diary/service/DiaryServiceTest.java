@@ -12,6 +12,8 @@ import com.example.musing_BE.recommendation.entity.DailyRecommendation;
 import com.example.musing_BE.recommendation.repository.DailyRecommendationRepository;
 import com.example.musing_BE.security.CurrentUserProvider;
 import com.example.musing_BE.track.entity.Track;
+import com.example.musing_BE.track.repository.TrackRepository;
+import com.example.musing_BE.track.service.TrackResolver;
 import com.example.musing_BE.user.entity.User;
 import com.example.musing_BE.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,6 +44,8 @@ class DiaryServiceTest {
 
     @Mock DiaryRepository diaryRepository;
     @Mock DailyRecommendationRepository dailyRecommendationRepository;
+    @Mock TrackRepository trackRepository;
+    @Mock TrackResolver trackResolver;
     @Mock UserRepository userRepository;
     @Mock CurrentUserProvider currentUserProvider;
     @Mock RecordDateProvider recordDateProvider;

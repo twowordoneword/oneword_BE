@@ -92,6 +92,7 @@ GET  /api/v1/recommendations/{오늘}         picks: [] → S4 / [FIRST] → S5 
 POST /api/v1/recommendations/{오늘}         받기 (이미 받았으면 같은 결과)
 POST /api/v1/recommendations/{오늘}/reroll  다시 뽑기 (하루 1회, 이미 뽑았으면 같은 결과)
 POST /api/v1/diaries                        {date, pick} — 고른 곡 저장
+POST /api/v1/diaries/{오늘}/my-track        TrackInfo — 저장한 뒤 비어 있는 나의 음악 채우기 (오늘만, 한 번)
 ```
 
 **받기·다시 뽑기 요청 바디**
@@ -144,6 +145,8 @@ POST /api/v1/diaries                        {date, pick} — 고른 곡 저장
 | 400 | `VALIDATION_ERROR` | 필수값 누락, 추천 요청의 잘못된 mood·weather |
 | 404 | `DIARY_NOT_FOUND` | 해당 날짜 일기 없음 |
 | 400 | `NOT_TODAY` | 오늘이 아닌 날짜로 받기·다시 뽑기 |
+| 400 | `MY_TRACK_CLOSED` | 오늘이 아닌 날짜의 나의 음악 채우기 |
+| 409 | `MY_TRACK_ALREADY_SET` | 나의 음악이 이미 있음 |
 | 409 | `DIARY_ALREADY_EXISTS` | 같은 날짜에 이미 일기 있음 |
 | 409 | `RECOMMENDATION_NOT_ISSUED` | 받지 않은 곡을 저장하거나, 받기 전에 다시 뽑기 |
 | 409 | `REROLL_LIMIT_EXCEEDED` | 그날 다시 뽑기를 이미 씀 |
