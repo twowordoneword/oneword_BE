@@ -192,7 +192,7 @@ Spring Boot 백엔드(`musing_BE`)용 REST API 명세. 프론트(Flutter) 핸드
       {
         "date": "2026-08-02",
         "hasMusic": true,                            // 직접 고른 곡(MY)이 있는지
-        "coverArtworkUrl": "https://...600x600.jpg" // MY 우선, 없으면 RECOMMENDED
+        "coverArtworkUrl": "https://...600x600.jpg" // RECOMMENDED 우선, 없으면 MY
       },
       { "date": "2026-08-03", "hasMusic": false, "coverArtworkUrl": "https://..." }
     ]
@@ -449,7 +449,7 @@ POST /diaries {date, pick}            → 기록 저장                  (S7)
 
 ---
 
-> **홈 화면 앨범 커버 출처**: 메인 화면의 "오늘의 곡" 커버는 `GET /diaries/{today}` 응답의 `myTrack.artworkUrl`(없으면 `todayTrack.artworkUrl`)을 사용한다. 오늘 일기가 없으면 404 → 빈 상태로 표시. 캘린더 커버는 `GET /diaries?month=`의 `coverArtworkUrl`. 커버 원본은 모두 `tracks.artwork_url`.
+> **홈 화면 앨범 커버 출처**: 메인 화면의 "오늘의 곡" 커버는 `GET /diaries/{today}` 응답의 `todayTrack.artworkUrl`(없으면 `myTrack.artworkUrl`)을 사용한다. 오늘 일기가 없으면 404 → 빈 상태로 표시. 캘린더 커버는 `GET /diaries?month=`의 `coverArtworkUrl`. 커버 원본은 모두 `tracks.artwork_url`.
 
 ## 6. 구현 권장 순서
 
