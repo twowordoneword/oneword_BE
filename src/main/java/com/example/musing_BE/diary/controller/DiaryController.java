@@ -5,6 +5,7 @@ import com.example.musing_BE.diary.dto.DiaryDetailResponse;
 import com.example.musing_BE.diary.dto.DiaryCreateRequest;
 import com.example.musing_BE.diary.dto.DiaryTrackArchiveResponse;
 import com.example.musing_BE.diary.dto.MonthlyDiaryResponse;
+import com.example.musing_BE.diary.dto.TrackDto;
 import com.example.musing_BE.diary.service.DiaryService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -53,6 +54,15 @@ public class DiaryController {
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<DiaryDetailResponse> create(@Valid @RequestBody DiaryCreateRequest req) {
         return ApiResponse.ok(diaryService.create(req));
+    }
+
+    /** 2.4 나의 음악 채우기 — 그날, 비어 있을 때만 */
+    @PostMapping("/{date}/my-track")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiResponse<DiaryDetailResponse> addMyTrack(
+            @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @Valid @RequestBody TrackDto myTrack) {
+        return ApiResponse.ok(diaryService.addMyTrack(date, myTrack));
     }
 
     /** 2.5 삭제 */

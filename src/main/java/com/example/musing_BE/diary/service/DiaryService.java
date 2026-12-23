@@ -7,6 +7,7 @@ import com.example.musing_BE.diary.domain.TrackRole;
 import com.example.musing_BE.diary.dto.DiaryDetailResponse;
 import com.example.musing_BE.diary.dto.DiaryCreateRequest;
 import com.example.musing_BE.diary.dto.MonthlyDiaryResponse;
+import com.example.musing_BE.diary.dto.TrackDto;
 import com.example.musing_BE.diary.entity.Diary;
 import com.example.musing_BE.diary.domain.ArchiveCursor;
 import com.example.musing_BE.diary.dto.DiaryTrackArchiveResponse;
@@ -16,6 +17,8 @@ import com.example.musing_BE.diary.repository.DiaryTrackRepository;
 import com.example.musing_BE.recommendation.entity.DailyRecommendation;
 import com.example.musing_BE.recommendation.repository.DailyRecommendationRepository;
 import com.example.musing_BE.track.entity.Track;
+import com.example.musing_BE.track.repository.TrackRepository;
+import com.example.musing_BE.track.service.TrackResolver;
 import com.example.musing_BE.security.CurrentUserProvider;
 import com.example.musing_BE.user.entity.User;
 import com.example.musing_BE.user.repository.UserRepository;
@@ -35,6 +38,8 @@ public class DiaryService {
     private final DiaryRepository diaryRepository;
     private final DiaryTrackRepository diaryTrackRepository;
     private final DailyRecommendationRepository dailyRecommendationRepository;
+    private final TrackRepository trackRepository;
+    private final TrackResolver trackResolver;
     private final UserRepository userRepository;
     private final CurrentUserProvider currentUserProvider;
     private final RecordDateProvider recordDateProvider;
@@ -113,6 +118,29 @@ public class DiaryService {
         }
         diary.attachTrack(todayTrack, TrackRole.RECOMMENDED);
         return toDetail(userId, diaryRepository.save(diary));
+    }
+
+    /**
+     * 저장한 뒤 비어 있는 나의 음악을 채운다. 그날에만 되고, 이미 담은 곡은 바꾸지 않는다.
+     *
+     * <p>오늘의 음악은 그대로 둔다. 나중에 고른 곡으로 추천을 다시 하지 않는다.
+     */
+    @Transactional
+    public DiaryDetailResponse addMyTrack(LocalDate date, TrackDto myTrack) {
+        Long userId = currentUserProvider.getCurrentUserId();
+        if (!date.equals(recordDateProvider.today())) {
+            throw new BusinessException(ErrorCode.MY_TRACK_CLOSED);
+        }
+        // 두 번 눌러도 늦은 쪽이 먼저 담긴 곡을 보도록, 기록을 읽기 전에 추천 상태 행을 잠근다.
+        dailyRecommendationRepository.findForUpdate(userId, date);
+        Diary diary = diaryRepository.findByUserIdAndDiaryDate(userId, date)
+                .orElseThrow(() -> new BusinessException(ErrorCode.DIARY_NOT_FOUND));
+        if (diary.getMyTrack() != null) {
+            throw new BusinessException(ErrorCode.MY_TRACK_ALREADY_SET);
+        }
+        Track track = trackRepository.getReferenceById(trackResolver.resolveId(myTrack));
+        diary.attachTrack(track, TrackRole.MY);
+        return toDetail(userId, diary);
     }
 
     /**
