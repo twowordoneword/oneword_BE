@@ -52,7 +52,7 @@
       {
         "date": "2026-08-02",
         "hasMusic": true,                              // 직접 고른 곡(MY)이 있는지
-        "coverArtworkUrl": "https://.../600x600.jpg"   // MY 우선, 없으면 추천곡
+        "coverArtworkUrl": "https://.../600x600.jpg"   // 추천곡 우선, 없으면 MY
       }
     ]
   }

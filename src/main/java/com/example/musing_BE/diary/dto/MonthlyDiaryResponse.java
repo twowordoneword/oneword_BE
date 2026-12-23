@@ -17,8 +17,8 @@ public record MonthlyDiaryResponse(
     ) {
         public static DayItem from(Diary d) {
             // hasMusic(음악 등록 여부)은 '나의 음악(MY)' 기준.
-            // 커버는 캘린더를 풍성하게: MY 우선, 없으면 추천곡(RECOMMENDED)이라도 표시.
-            Track cover = d.getMyTrack() != null ? d.getMyTrack() : d.getTodayTrack();
+            // 커버는 앱 메인의 책 표지와 같게: 추천곡(RECOMMENDED) 우선, 없으면 MY.
+            Track cover = d.getTodayTrack() != null ? d.getTodayTrack() : d.getMyTrack();
             String url = cover != null ? cover.getArtworkUrl() : null;
             return new DayItem(d.getDiaryDate(), d.hasMusic(), url);
         }
