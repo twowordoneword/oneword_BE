@@ -64,6 +64,16 @@ public class ItunesClient {
 
     /** 곡 검색. country: KR/US 스토어프론트. (사용자 요청 경로 — 실패 시 502) */
     public List<TrackInfoResponse> searchSongs(String term, int limit, String country) {
+        return searchCatalog(term, limit, country).stream()
+                .map(CollectedTrack::toTrackInfo)
+                .toList();
+    }
+
+    /**
+     * {@link #searchSongs}와 같은 검색이지만 트랙 ID를 함께 돌려준다.
+     * 트랙 ID는 스토어끼리 같아서, 다른 스토어의 표기를 {@link #lookupByIds}로 이어 받을 수 있다.
+     */
+    public List<CollectedTrack> searchCatalog(String term, int limit, String country) {
         String raw;
         if (isCircuitOpen()) {
             throw new BusinessException(ErrorCode.EXTERNAL_API_UNAVAILABLE);
@@ -87,7 +97,7 @@ public class ItunesClient {
             }
             return result.results().stream()
                     .filter(ItunesSong::isSong)
-                    .map(ItunesSong::toTrackInfo)
+                    .map(ItunesSong::toCollected)
                     .toList();
         } catch (Exception e) {
             log.warn("iTunes 응답 파싱 실패: {}", e.getMessage());
@@ -366,10 +376,6 @@ public class ItunesClient {
         private String artwork600() {
             return artworkUrl100 == null ? null
                     : artworkUrl100.replace("100x100bb", "600x600bb").replace("100x100", "600x600");
-        }
-
-        TrackInfoResponse toTrackInfo() {
-            return new TrackInfoResponse(trackName, artistName, collectionName, artwork600(), previewUrl);
         }
 
         CollectedTrack toCollected() {
