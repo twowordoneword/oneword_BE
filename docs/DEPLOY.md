@@ -1,7 +1,7 @@
 # 운영 배포 (EC2 + RDS)
 
 ```
-GitHub (main 푸시) ─ CI 통과 ─▶ Deploy 워크플로
+GitHub (Actions에서 직접 실행) ─▶ Deploy 워크플로   ※ 서버 준비 뒤에는 main 푸시로 자동 실행
                                  ├─ 이미지 빌드 → GHCR (ghcr.io/twowordoneword/oneword_be:<sha>)
                                  └─ SSH로 EC2 접속 → docker compose pull/up → 기동 확인(실패 시 직전 이미지로 롤백)
 
@@ -16,7 +16,7 @@ EC2 ── nginx(80/443, TLS·요청 제한) ──▶ app(127.0.0.1:8080) ─�
 | `deploy/.env.prod.example` | 서버 `.env` 양식 |
 | `deploy/schema-check.sql` | 운영 DB 스키마 드리프트 점검 |
 | `deploy/export-tracks.sql` | 추천 후보 곡과 감정값을 운영 DB로 옮길 INSERT 문 생성 |
-| `.github/workflows/deploy.yml` | 자동 배포 |
+| `.github/workflows/deploy.yml` | 배포 (지금은 수동 실행, 서버 준비 뒤 자동으로 전환) |
 
 ---
 
@@ -34,6 +34,9 @@ EC2 ── nginx(80/443, TLS·요청 제한) ──▶ app(127.0.0.1:8080) ─�
 # Docker + compose 플러그인
 curl -fsSL https://get.docker.com | sh
 sudo usermod -aG docker $USER   # 재접속 필요
+
+# 스키마 점검·곡 데이터 넣기에 쓰는 DB 접속 도구
+sudo apt-get update && sudo apt-get install -y mysql-client
 
 mkdir -p ~/musing/certbot-www && cd ~/musing
 # deploy/.env.prod.example 내용을 붙여 넣고 값 채우기
@@ -94,6 +97,10 @@ scp tracks-seed.sql ubuntu@<서버>:~/
 
 # 2) 서버에서
 mysql --default-character-set=utf8mb4 -h <rds-endpoint> -u musing -p musing < ~/tracks-seed.sql
+```
+넣은 뒤 곡 수가 파일의 INSERT 수(`grep -c ^INSERT tracks-seed.sql`)와 같은지 확인한다.
+```sql
+SELECT COUNT(*) FROM tracks WHERE origin IN ('CHART', 'SURVEY');
 ```
 이미 있는 곡은 빈 값만 채우므로 여러 번 실행해도 된다. `tracks-seed.sql`은 커밋하지 않는다.
 
