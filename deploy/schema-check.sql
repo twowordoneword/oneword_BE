@@ -3,7 +3,7 @@
 -- Flyway baseline으로 넘어온 DB는 V1이 실행된 적이 없어 제약이 빠져 있을 수 있다.
 -- 마이그레이션(V1~V5)이 정의한 인덱스·외래키가 실제로 있는지 대조한다.
 --
---   mysql -h <rds-endpoint> -u musing -p musing < deploy/schema-check.sql
+--   실행 방법은 docs/DEPLOY.md "운영 DB 스키마 드리프트 점검" 참고
 --
 -- 결과의 status가 전부 OK면 통과. MISSING/MISMATCH/UNEXPECTED가 하나라도 있으면 조치가 필요하다.
 -- 이름 비교는 BINARY로 한다 — information_schema와 리터럴의 콜레이션이 달라 생기는 오류를 피하려고.
