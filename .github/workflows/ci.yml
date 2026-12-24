@@ -15,7 +15,7 @@ jobs:
         image: mysql:8.0
         env:
           MYSQL_ROOT_PASSWORD: root
-          MYSQL_DATABASE: musing
+          MYSQL_DATABASE: musing_test
           MYSQL_USER: musing
           MYSQL_PASSWORD: musing
         ports:
@@ -44,6 +44,6 @@ jobs:
         run: ./gradlew build
         env:
           SPRING_PROFILES_ACTIVE: test
-          DB_URL: jdbc:mysql://localhost:3306/musing?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+          TEST_DB_URL: jdbc:mysql://localhost:3306/musing_test?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
           DB_USERNAME: musing
           DB_PASSWORD: musing

@@ -34,8 +34,6 @@ app:
 
 musing:
   track-search:
-    cache:
-      ttl-seconds: 30
     rate-limit:
       max-requests: 30
       window-seconds: 60

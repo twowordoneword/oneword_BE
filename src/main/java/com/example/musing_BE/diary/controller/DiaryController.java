@@ -2,9 +2,10 @@ package com.example.musing_BE.diary.controller;
 
 import com.example.musing_BE.common.response.ApiResponse;
 import com.example.musing_BE.diary.dto.DiaryDetailResponse;
-import com.example.musing_BE.diary.dto.DiaryUpsertRequest;
+import com.example.musing_BE.diary.dto.DiaryCreateRequest;
 import com.example.musing_BE.diary.dto.DiaryTrackArchiveResponse;
 import com.example.musing_BE.diary.dto.MonthlyDiaryResponse;
+import com.example.musing_BE.diary.dto.TrackDto;
 import com.example.musing_BE.diary.service.DiaryService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -51,16 +52,17 @@ public class DiaryController {
     /** 2.3 작성 */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<DiaryDetailResponse> create(@Valid @RequestBody DiaryUpsertRequest req) {
+    public ApiResponse<DiaryDetailResponse> create(@Valid @RequestBody DiaryCreateRequest req) {
         return ApiResponse.ok(diaryService.create(req));
     }
 
-    /** 2.4 수정 (전체 교체) */
-    @PutMapping("/{date}")
-    public ApiResponse<DiaryDetailResponse> update(
+    /** 2.4 나의 음악 담기·바꾸기 — 그날에만 */
+    @PostMapping("/{date}/my-track")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiResponse<DiaryDetailResponse> putMyTrack(
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
-            @Valid @RequestBody DiaryUpsertRequest req) {
-        return ApiResponse.ok(diaryService.update(date, req));
+            @Valid @RequestBody TrackDto myTrack) {
+        return ApiResponse.ok(diaryService.putMyTrack(date, myTrack));
     }
 
     /** 2.5 삭제 */

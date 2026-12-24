@@ -2,9 +2,8 @@ package com.example.musing_BE.diary.controller;
 
 import com.example.musing_BE.common.exception.BusinessException;
 import com.example.musing_BE.common.exception.ErrorCode;
-import com.example.musing_BE.diary.domain.Mood;
-import com.example.musing_BE.diary.domain.Weather;
 import com.example.musing_BE.diary.dto.DiaryDetailResponse;
+import com.example.musing_BE.diary.dto.TrackDto;
 import com.example.musing_BE.diary.service.DiaryService;
 import com.example.musing_BE.security.JwtAuthenticationFilter;
 import org.junit.jupiter.api.DisplayName;
@@ -23,6 +22,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -36,30 +36,28 @@ class DiaryControllerTest {
     @MockitoBean JwtAuthenticationFilter jwtAuthenticationFilter;
 
     @Test
-    @DisplayName("곡 이름이 DB 컬럼 한도를 넘으면 400 + VALIDATION_ERROR")
-    void 곡이름_길이초과_400() throws Exception {
-        String body = """
-                {"date":"2026-07-21","title":"제목","body":"본문","mood":"평온","weather":"바람",
-                 "myTrack":{"name":"%s","artist":"아이유"}}
-                """.formatted("가".repeat(256));
-
-        mvc.perform(post("/api/v1/diaries").contentType(MediaType.APPLICATION_JSON).content(body))
+    @DisplayName("pick이 정해진 값이 아니면 400 + VALIDATION_ERROR")
+    void 잘못된_pick_400() throws Exception {
+        mvc.perform(post("/api/v1/diaries").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"date":"2026-07-21","pick":"THIRD"}
+                                """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"));
     }
 
     @Test
-    @DisplayName("정상 작성 → 201 + success:true")
+    @DisplayName("정상 작성 → 201, 응답에 곡만 있고 기분·날씨·본문은 없다")
     void 작성_성공_201() throws Exception {
+        TrackDto today = new TrackDto(null, "밤편지", "아이유", null, null, null);
         DiaryDetailResponse resp = new DiaryDetailResponse(
-                1L, 1L, LocalDate.of(2026, 7, 21), "여름", "바람",
-                Mood.CALM, Weather.WIND, null, null,
+                1L, 1L, LocalDate.of(2026, 7, 21), null, today,
                 LocalDateTime.now(), LocalDateTime.now());
         given(diaryService.create(any())).willReturn(resp);
 
         String body = """
-                {"date":"2026-07-21","title":"여름","body":"바람","mood":"평온","weather":"바람"}
+                {"date":"2026-07-21","pick":"FIRST"}
                 """;
 
         mvc.perform(post("/api/v1/diaries")
@@ -67,14 +65,18 @@ class DiaryControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.seq").value(1))
-                .andExpect(jsonPath("$.data.mood").value("평온"));
+                .andExpect(jsonPath("$.data.todayTrack.name").value("밤편지"))
+                .andExpect(jsonPath("$.data.mood").doesNotExist())
+                .andExpect(jsonPath("$.data.weather").doesNotExist())
+                .andExpect(jsonPath("$.data.title").doesNotExist())
+                .andExpect(jsonPath("$.data.body").doesNotExist());
     }
 
     @Test
-    @DisplayName("잘못된 mood 값 → 400 VALIDATION_ERROR")
-    void 잘못된_mood_400() throws Exception {
+    @DisplayName("pick이 없으면 400 VALIDATION_ERROR — 받은 곡 중 하나를 골라야 기록된다")
+    void pick_누락_400() throws Exception {
         String body = """
-                {"date":"2026-07-21","mood":"행복","weather":"맑음"}
+                {"date":"2026-07-21"}
                 """;
 
         mvc.perform(post("/api/v1/diaries")
@@ -82,6 +84,16 @@ class DiaryControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"));
+    }
+
+    @Test
+    @DisplayName("없어진 수정 API를 호출하면 500이 아니라 405")
+    void 수정_API_제거_405() throws Exception {
+        mvc.perform(put("/api/v1/diaries/2026-07-21")
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.error.code").value("METHOD_NOT_ALLOWED"));
     }
 
     @Test

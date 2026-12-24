@@ -1,7 +1,5 @@
 package com.example.musing_BE.diary.dto;
 
-import com.example.musing_BE.diary.domain.Mood;
-import com.example.musing_BE.diary.domain.Weather;
 import com.example.musing_BE.diary.entity.Diary;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -11,10 +9,6 @@ public record DiaryDetailResponse(
         Long id,
         long seq,          // 작성 순번 (작성순 1부터) — No.XX 표시용
         LocalDate date,
-        String title,
-        String body,
-        Mood mood,
-        Weather weather,
         TrackDto myTrack,
         TrackDto todayTrack,
         LocalDateTime createdAt,
@@ -22,8 +16,7 @@ public record DiaryDetailResponse(
 ) {
     public static DiaryDetailResponse from(Diary d, long seq) {
         return new DiaryDetailResponse(
-                d.getId(), seq, d.getDiaryDate(), d.getTitle(), d.getBody(),
-                d.getMood(), d.getWeather(),
+                d.getId(), seq, d.getDiaryDate(),
                 TrackDto.from(d.getMyTrack()),
                 TrackDto.from(d.getTodayTrack()),
                 d.getCreatedAt(), d.getUpdatedAt());

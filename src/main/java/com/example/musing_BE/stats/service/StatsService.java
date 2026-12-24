@@ -1,6 +1,6 @@
 package com.example.musing_BE.stats.service;
 
-import com.example.musing_BE.diary.domain.Mood;
+import com.example.musing_BE.common.time.RecordDateProvider;
 import com.example.musing_BE.diary.repository.DiaryRepository;
 import com.example.musing_BE.diary.repository.DiaryTrackRepository;
 import com.example.musing_BE.security.CurrentUserProvider;
@@ -9,7 +9,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -21,7 +20,7 @@ public class StatsService {
     private final DiaryRepository diaryRepository;
     private final DiaryTrackRepository diaryTrackRepository;
     private final CurrentUserProvider currentUserProvider;
-    private final Clock kstClock;
+    private final RecordDateProvider recordDateProvider;
 
     public StatsResponse getStats() {
         Long userId = currentUserProvider.getCurrentUserId();
@@ -30,12 +29,11 @@ public class StatsService {
         // MY만 세면 서랍의 숫자와 아카이브 목록이 어긋난다.
         long totalMusic = diaryTrackRepository.countByDiaryUserId(userId);
 
-        LocalDate today = LocalDate.now(kstClock);
+        LocalDate today = recordDateProvider.today();
         boolean todayWritten = diaryRepository.existsByUserIdAndDiaryDate(userId, today);
         long currentStreak = calculateCurrentStreak(today, diaryRepository.findDiaryDatesByUserIdOrderByDiaryDateDesc(userId));
-        String topMood = resolveTopMood(userId);
 
-        return new StatsResponse(totalDiaries, totalMusic, currentStreak, todayWritten, topMood);
+        return new StatsResponse(totalDiaries, totalMusic, currentStreak, todayWritten);
     }
 
     private long calculateCurrentStreak(LocalDate today, List<LocalDate> datesDesc) {
@@ -57,36 +55,5 @@ public class StatsService {
             cursor = cursor.minusDays(1);
         }
         return streak;
-    }
-
-    private String resolveTopMood(Long userId) {
-        List<Object[]> moodCounts = diaryRepository.findMoodCountsByUserId(userId);
-        if (moodCounts.isEmpty()) {
-            return null;
-        }
-
-        String selectedMood = null;
-        long maxCount = Long.MIN_VALUE;
-        for (Object[] moodCount : moodCounts) {
-            String moodCode = toMoodCode(moodCount[0]);
-            long count = moodCount[1] instanceof Number n ? n.longValue() : 0L;
-            if (count > maxCount) {
-                maxCount = count;
-                selectedMood = moodCode;
-                continue;
-            }
-            if (count == maxCount && moodCode != null && (selectedMood == null || moodCode.compareTo(selectedMood) < 0)) {
-                selectedMood = moodCode;
-            }
-        }
-
-        return selectedMood;
-    }
-
-    private String toMoodCode(Object mood) {
-        if (mood instanceof Mood m) {
-            return m.getCode();
-        }
-        return mood == null ? null : mood.toString();
     }
 }

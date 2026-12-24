@@ -1,6 +1,10 @@
 spring:
   datasource:
-    url: ${DB_URL:jdbc:mysql://localhost:3306/musing?serverTimezone=Asia/Seoul&characterEncoding=UTF-8}
+    # 개발용 musing과 분리한다. 통합 테스트가 users 테이블을 통째로 비우기 때문에
+    # 같은 DB를 쓰면 로그인해 둔 개발 계정이 테스트 한 번에 사라지고,
+    # 개발 서버가 붙어 있는 동안에는 같은 행을 두고 충돌한다.
+    # .env의 DB_URL이 끼어들지 않도록 테스트 전용 이름을 쓴다.
+    url: ${TEST_DB_URL:jdbc:mysql://localhost:3306/musing_test?serverTimezone=Asia/Seoul&characterEncoding=UTF-8}
     username: ${DB_USERNAME:musing}
     password: ${DB_PASSWORD:musing}
   jpa:

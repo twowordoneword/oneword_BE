@@ -1,6 +1,11 @@
 package com.example.musing_BE.diary.controller;
 
 import com.example.musing_BE.auth.service.AppJwtService;
+import com.example.musing_BE.recommendation.repository.DailyRecommendationRepository;
+import com.example.musing_BE.support.DailyRecommendationFixture;
+import com.example.musing_BE.track.repository.TrackRepository;
+import com.example.musing_BE.track.service.TrackResolver;
+import org.springframework.transaction.support.TransactionTemplate;
 import com.example.musing_BE.user.entity.User;
 import com.example.musing_BE.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,7 +24,6 @@ import java.util.UUID;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -36,6 +40,17 @@ class DiaryUserIsolationIntegrationTest {
     @Autowired
     AppJwtService appJwtService;
 
+    @Autowired
+    DailyRecommendationRepository dailyRecommendationRepository;
+    @Autowired
+    TrackRepository trackRepository;
+    @Autowired
+    TrackResolver trackResolver;
+    @Autowired
+    TransactionTemplate transactionTemplate;
+
+    private Long userAId;
+    private Long userBId;
     private String userAToken;
     private String userBToken;
 
@@ -47,16 +62,17 @@ class DiaryUserIsolationIntegrationTest {
         User userB = userRepository.save(User.create(
                 "user-b-" + UUID.randomUUID() + "@musing.app", "userB", "local", "userB-" + UUID.randomUUID()
         ));
+        userAId = userA.getId();
+        userBId = userB.getId();
         userAToken = bearer(userA.getId());
         userBToken = bearer(userB.getId());
     }
 
     @Test
-    @DisplayName("다른 사용자는 같은 날짜 일기를 조회/수정/삭제할 수 없다")
+    @DisplayName("다른 사용자는 같은 날짜 일기를 조회/삭제할 수 없다")
     void cannotReadWriteDeleteOtherUsersDiary() throws Exception {
         LocalDate date = LocalDate.of(2026, 8, 20);
-        String createBody = diaryBody(date, "A의 일기");
-        String updateBody = diaryBody(date, "B가 바꾸려는 제목");
+        String createBody = diaryBody(userAId, date, "A의 일기");
 
         mvc.perform(post("/api/v1/diaries")
                         .header("Authorization", userAToken)
@@ -69,13 +85,6 @@ class DiaryUserIsolationIntegrationTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("DIARY_NOT_FOUND"));
 
-        mvc.perform(put("/api/v1/diaries/{date}", date)
-                        .header("Authorization", userBToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(updateBody))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.error.code").value("DIARY_NOT_FOUND"));
-
         mvc.perform(delete("/api/v1/diaries/{date}", date)
                         .header("Authorization", userBToken))
                 .andExpect(status().isNotFound())
@@ -84,7 +93,7 @@ class DiaryUserIsolationIntegrationTest {
         mvc.perform(get("/api/v1/diaries/{date}", date)
                         .header("Authorization", userAToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.title").value("A의 일기"));
+                .andExpect(jsonPath("$.data.todayTrack.name").value("A의 일기"));
     }
 
     @Test
@@ -96,13 +105,13 @@ class DiaryUserIsolationIntegrationTest {
         mvc.perform(post("/api/v1/diaries")
                         .header("Authorization", userAToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(diaryBody(userADate, "A 일기")))
+                        .content(diaryBody(userAId, userADate, "A 일기")))
                 .andExpect(status().isCreated());
 
         mvc.perform(post("/api/v1/diaries")
                         .header("Authorization", userBToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(diaryBody(userBDate, "B 일기")))
+                        .content(diaryBody(userBId, userBDate, "B 일기")))
                 .andExpect(status().isCreated());
 
         mvc.perform(get("/api/v1/diaries")
@@ -110,7 +119,9 @@ class DiaryUserIsolationIntegrationTest {
                         .queryParam("month", "2026-08"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.days.length()").value(1))
-                .andExpect(jsonPath("$.data.days[0].date").value("2026-08-21"));
+                .andExpect(jsonPath("$.data.days[0].date").value("2026-08-21"))
+                .andExpect(jsonPath("$.data.days[0].hasDiary").doesNotExist())
+                .andExpect(jsonPath("$.data.days[0].mood").doesNotExist());
 
         mvc.perform(get("/api/v1/diaries")
                         .header("Authorization", userBToken)
@@ -123,25 +134,28 @@ class DiaryUserIsolationIntegrationTest {
                         .header("Authorization", userAToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.totalDiaries").value(1))
-                .andExpect(jsonPath("$.data.totalMusic").value(0))
+                .andExpect(jsonPath("$.data.totalMusic").value(1))
                 .andExpect(jsonPath("$.data.currentStreak").value(0))
                 .andExpect(jsonPath("$.data.todayWritten").value(false))
-                .andExpect(jsonPath("$.data.topMood").value("평온"));
+                .andExpect(jsonPath("$.data.topMood").doesNotExist());
 
         mvc.perform(get("/api/v1/stats")
                         .header("Authorization", userBToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.totalDiaries").value(1))
-                .andExpect(jsonPath("$.data.totalMusic").value(0))
+                .andExpect(jsonPath("$.data.totalMusic").value(1))
                 .andExpect(jsonPath("$.data.currentStreak").value(0))
                 .andExpect(jsonPath("$.data.todayWritten").value(false))
-                .andExpect(jsonPath("$.data.topMood").value("평온"));
+                .andExpect(jsonPath("$.data.topMood").doesNotExist());
     }
 
-    private String diaryBody(LocalDate date, String title) {
+    /** 그날 받은 곡을 미리 넣어 두고, 그 곡을 고르는 저장 요청 본문을 만든다. */
+    private String diaryBody(Long userId, LocalDate date, String trackName) {
+        new DailyRecommendationFixture(dailyRecommendationRepository, trackRepository, trackResolver, transactionTemplate)
+                .issued(userId, date, trackName, "가수");
         return """
-                {"date":"%s","title":"%s","body":"body","mood":"평온","weather":"바람"}
-                """.formatted(date, title);
+                {"date":"%s","pick":"FIRST"}
+                """.formatted(date);
     }
 
     private String bearer(Long userId) {

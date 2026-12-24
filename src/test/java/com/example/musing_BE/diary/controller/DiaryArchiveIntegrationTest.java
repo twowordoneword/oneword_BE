@@ -1,9 +1,17 @@
 package com.example.musing_BE.diary.controller;
 
+import com.example.musing_BE.recommendation.repository.DailyRecommendationRepository;
+import com.example.musing_BE.support.DailyRecommendationFixture;
+import com.example.musing_BE.track.repository.TrackRepository;
+import com.example.musing_BE.track.service.TrackResolver;
+import org.springframework.transaction.support.TransactionTemplate;
 import com.example.musing_BE.auth.service.AppJwtService;
 import com.example.musing_BE.user.entity.User;
+import com.example.musing_BE.diary.repository.DiaryRepository;
+import com.example.musing_BE.diary.repository.DiaryTrackRepository;
 import com.example.musing_BE.user.repository.UserRepository;
 import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -12,7 +20,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.UUID;
@@ -23,9 +30,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+/**
+ * <b>{@code @Transactional}을 쓰지 않는다.</b> 테스트 전체를 한 트랜잭션으로 감싸면 실제 요청과
+ * 트랜잭션 경계가 달라진다. 요청마다 트랜잭션이 끊기는 실제 흐름을 그대로 검증하기 위해서다.
+ * 그래서 데이터가 커밋되며, 정리는 아래 {@code @AfterEach}에서 직접 한다.
+ */
 @SpringBootTest
 @AutoConfigureMockMvc
-@Transactional
 @DisplayName("음악 아카이브 통합 테스트")
 class DiaryArchiveIntegrationTest {
 
@@ -35,7 +46,13 @@ class DiaryArchiveIntegrationTest {
 
     @Autowired MockMvc mvc;
     @Autowired UserRepository userRepository;
+    @Autowired DiaryRepository diaryRepository;
+    @Autowired DiaryTrackRepository diaryTrackRepository;
     @Autowired AppJwtService appJwtService;
+    @Autowired DailyRecommendationRepository dailyRecommendationRepository;
+    @Autowired TrackRepository trackRepository;
+    @Autowired TrackResolver trackResolver;
+    @Autowired TransactionTemplate transactionTemplate;
 
     private String token;
 
@@ -46,10 +63,21 @@ class DiaryArchiveIntegrationTest {
         token = "Bearer " + appJwtService.issueTokenPair(user.getId()).accessToken();
 
         // DAY2에만 곡 두 개 — 같은 날짜가 두 번 나오는 경우를 만든다
-        createDiary(DAY1, "\"myTrack\":{\"name\":\"곡A\",\"artist\":\"가수A\"}");
-        createDiary(DAY2, "\"myTrack\":{\"name\":\"곡B\",\"artist\":\"가수B\"},"
-                + "\"todayTrack\":{\"name\":\"곡C\",\"artist\":\"가수C\"}");
-        createDiary(DAY3, "\"myTrack\":{\"name\":\"곡D\",\"artist\":\"가수D\"}");
+        DailyRecommendationFixture fixture = new DailyRecommendationFixture(dailyRecommendationRepository, trackRepository, trackResolver, transactionTemplate);
+        fixture.issued(user.getId(), DAY1, "곡A", "가수A");
+        fixture.issued(user.getId(), DAY2, "곡C", "가수C", "곡B", "가수B");
+        fixture.issued(user.getId(), DAY3, "곡D", "가수D");
+        createDiary(DAY1);
+        createDiary(DAY2);
+        createDiary(DAY3);
+    }
+
+    @AfterEach
+    void cleanUp() {
+        diaryTrackRepository.deleteAll();
+        diaryRepository.deleteAll();
+        dailyRecommendationRepository.deleteAll();
+        userRepository.deleteAll();
     }
 
     @Test
@@ -63,7 +91,7 @@ class DiaryArchiveIntegrationTest {
                 .andExpect(jsonPath("$.data.items[2].date").value("2026-08-02"))
                 .andExpect(jsonPath("$.data.items[3].date").value("2026-08-01"))
                 .andExpect(jsonPath("$.data.items[0].name").value("곡D"))
-                .andExpect(jsonPath("$.data.items[0].mood").value("평온"))
+                .andExpect(jsonPath("$.data.items[0].mood").doesNotExist())
                 .andExpect(jsonPath("$.data.nextCursor").doesNotExist());
     }
 
@@ -148,13 +176,13 @@ class DiaryArchiveIntegrationTest {
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"));
     }
 
-    private void createDiary(LocalDate date, String tracksJson) throws Exception {
+    private void createDiary(LocalDate date) throws Exception {
         mvc.perform(post("/api/v1/diaries")
                         .header("Authorization", token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"date":"%s","title":"제목","body":"본문","mood":"평온","weather":"맑음",%s}
-                                """.formatted(date, tracksJson)))
+                                {"date":"%s","pick":"FIRST"}
+                                """.formatted(date)))
                 .andExpect(status().isCreated());
     }
 }
