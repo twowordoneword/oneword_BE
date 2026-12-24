@@ -40,3 +40,6 @@ out/
 .env
 .env.local
 !.env.example
+
+### 운영 DB로 옮길 곡 데이터 ###
+tracks-seed.sql
