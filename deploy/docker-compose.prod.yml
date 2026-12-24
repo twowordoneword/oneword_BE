@@ -1,23 +1,58 @@
 # 운영(EC2) 실행 정의. 서버의 ~/musing/ 에 deploy/ 내용이 복사되고, 같은 폴더의 .env를 읽는다.
 #   docker compose -f docker-compose.prod.yml up -d
-# DB는 RDS를 쓰므로 여기서 띄우지 않는다(DB_URL로 접속).
+# 메모리 2GB 서버 한 대에 nginx·앱·DB를 함께 띄우는 구성이다.
+# DB를 RDS로 옮길 때는 docs/DEPLOY.md "나중에: DB를 RDS로 분리" 참고.
 services:
+  db:
+    image: mysql:8.0
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --performance-schema=OFF
+    environment:
+      MYSQL_DATABASE: musing
+      MYSQL_USER: musing
+      MYSQL_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD를 .env에 설정하세요}
+      # root는 쓰지 않는다. 무작위 비밀번호로 만들고 컨테이너 안에서만 접속되게 한다.
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_ROOT_HOST: localhost
+      TZ: Asia/Seoul
+    # ports를 열지 않는다. 같은 compose 안의 app만 접속할 수 있다.
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      # 첫 기동의 초기화용 임시 서버는 TCP를 받지 않으므로 127.0.0.1로 확인해야 진짜 준비를 안다.
+      test: [ "CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent" ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    mem_limit: 700m
+    restart: unless-stopped
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
   app:
     # 배포 워크플로가 커밋 SHA 태그로 덮어쓴다. 수동 실행 시엔 latest.
     image: ${APP_IMAGE:-ghcr.io/twowordoneword/oneword_be:latest}
     env_file: .env
     environment:
       SPRING_PROFILES_ACTIVE: prod
+      # 기본은 같은 서버의 db. .env에 DB_URL을 넣으면(RDS로 옮길 때) 그 값을 쓴다.
+      DB_URL: ${DB_URL:-jdbc:mysql://db:3306/musing?serverTimezone=Asia/Seoul&characterEncoding=UTF-8&sslMode=REQUIRED}
+      DB_USERNAME: ${DB_USERNAME:-musing}
+      # 힙은 한도의 절반만. 나머지는 클래스 정보·스레드 등이 쓴다.
+      JAVA_OPTS: -XX:MaxRAMPercentage=50 -XX:+ExitOnOutOfMemoryError
+    depends_on:
+      db:
+        condition: service_healthy
     # 호스트 밖으로는 열지 않는다. 외부 요청은 nginx만 받는다.
     # 관리자 배치 API는 SSH 접속 후 localhost:8080 으로만 호출한다.
     ports:
       - "127.0.0.1:8080:8080"
+    mem_limit: 800m
     restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: "20m"
-        max-file: "5"
+    logging: *logging
 
   nginx:
     image: nginx:1.27-alpine
@@ -33,9 +68,9 @@ services:
       - ./nginx/templates:/etc/nginx/templates:ro
       - /etc/letsencrypt:/etc/letsencrypt:ro
       - ./certbot-www:/var/www/certbot:ro
+    mem_limit: 64m
     restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: "20m"
-        max-file: "5"
+    logging: *logging
+
+volumes:
+  db-data:
