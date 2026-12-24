@@ -41,4 +41,7 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	// 시스템 속성은 환경변수보다 우선한다. .env를 불러온 셸에서 돌려도
+	// local 프로필로 개발 DB에 붙지 않게 test 프로필을 고정한다.
+	systemProperty 'spring.profiles.active', 'test'
 }

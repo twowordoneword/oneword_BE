@@ -2,6 +2,8 @@
 
 > 뮤징이 "오늘의 곡"을 고르는 전체 과정. 설계 배경은 `RECOMMENDATION.md`,
 > 구현 스펙은 `RECOMMENDATION_STAGE2.md`, 이 문서는 **한눈에 보는 요약**이다.
+>
+> *코드 기준: 2026-10. 인증 도입 반영분 포함.*
 
 ---
 
@@ -66,6 +68,18 @@ GET itunes.apple.com/lookup?id={artistId}&entity=song&limit=N
 `tracks` 유니크 키는 `(name, artist)`. 있으면 빈 칸만 채우고 없으면 새로 넣는다.
 **`origin`은 최초 유입 경로를 보존**한다 — 사용자가 먼저 붙인 곡을 배치가 덮어쓰지 않는다.
 
+저장 경로가 둘로 나뉜다.
+
+| 경로 | 담당 | 트랜잭션 |
+|---|---|---|
+| 배치 수집 (차트·설문) | `TrackUpsertService` ← `TrackCollector` | 곡 단위로 끊고, 충돌 시 1회 재시도 |
+| 일기에서 유입 | `TrackResolver` | **호출부(일기) 트랜잭션에 합류** |
+
+> `TrackResolver`가 별도 트랜잭션을 쓰지 않는 이유가 있다. 곡을 먼저 커밋하면 바깥(일기)
+> 트랜잭션이 그 행을 FK로 참조하게 되는데, MariaDB가 자기 읽기 시점보다 나중에 생긴 부모 행이라며
+> `Record has changed since last read in table 'diary_tracks'`로 INSERT를 거절한다.
+> 재현되는 실패라, 드물게 일어나는 경쟁보다 나쁘다고 보고 합류시켰다. (§4-8 참고)
+
 | 컬럼 | 채우는 값 |
 |---|---|
 | `origin` | `CHART` / `SURVEY` / `USER` |
@@ -118,7 +132,7 @@ GET api.freqblog.com/lookup?track={name}&artist={artist}
 
 ---
 
-## 3. 추천 — `GET /api/v1/recommendations`
+## 3. 추천 — `POST /api/v1/recommendations/{date}` (받기) · `/{date}/reroll` (다시 뽑기)
 
 ### 3.1 목표 감정 좌표
 
@@ -211,8 +225,11 @@ seed 없음           → 전체 후보
 
 ### 3.5 최근 추천 곡 제외
 
-`diary_tracks(role=RECOMMENDED)` 중 **최근 14일** 내 곡을 뺀다.
+**로그인한 사용자**의 `diary_tracks(role=RECOMMENDED)` 중 최근 **14일** 내 곡을 뺀다.
 전부 빠져버리면 제외를 포기한다 — 곡은 반드시 줘야 하므로.
+
+> 인증 전에는 `DEV_USER_ID = 1L`을 박아 둬서 접속자 전원이 같은 이력을 공유했다.
+> 지금은 `CurrentUserProvider`가 주는 실제 사용자 id를 쓴다.
 
 ### 3.6 점수 계산 — 낮을수록 좋다
 
@@ -241,7 +258,10 @@ index = seed mod min(30, 후보수)
 
 - 같은 사람 · 같은 날 · **같은 조건** → 항상 같은 곡
 - 기분이나 날씨를 **바꾸면** → 다른 곡
-- **DB 저장이 필요 없다.** 추천 API는 무상태로 유지된다
+- 사람이 다르면 → 다른 곡 (`userId`가 시드에 들어간다)
+- 다시 뽑기는 시드 끝에 `|reroll`을 붙이고 처음 곡을 후보에서 반드시 뺀다 → 같은 조건이어도 다른 곡
+- 받은 곡은 `daily_recommendations`에 저장한다(와이어프레임 v2의 "다시 뽑기 하루 1회"·"앱 재시작 후 유지").
+  이 선택기는 상태를 갖지 않고, 저장은 `DailyRecommendationService`가 한다. 기분·날씨는 저장하지 않는다
 
 > `Objects.hash()`를 쓰지 않은 이유: **enum의 hashCode는 객체 주소 기반이라 JVM을 재시작하면 값이 바뀐다.**
 > 서버를 껐다 켤 때마다 같은 조건인데 다른 곡이 나오게 된다. FNV-1a는 어디서 돌리든 같은 값을 낸다.
@@ -262,6 +282,7 @@ index = seed mod min(30, 후보수)
 | 5 | **기분 좌표 8개는 전부 추측값** | 기분별 설문(§`SURVEY_DRAFT.md` §11)으로 측정값 교체 예정 |
 | 6 | arousal이 1.00에 닿는 곡이 있다(포화 가능성) | 분포를 더 모아 확인 |
 | 7 | 영문 표기 K-Pop(`BTS`·`NewJeans`)이 "해외"로 분류된다 | `genre`를 보조 신호로 쓰면 개선 가능 |
+| 8 | **일기 유입 경로의 곡 저장 경쟁이 처리되지 않는다** — `TrackResolver`는 조회 후 저장 사이에 다른 요청이 끼어들면 유니크 제약에 걸린다 | 곡 upsert를 단일 문장(`INSERT ... ON DUPLICATE KEY UPDATE`)으로 바꾸는 후속 작업 필요. 배치 경로는 `TrackCollector`가 재시도로 처리 중 |
 
 ---
 
@@ -299,15 +320,25 @@ musing:
 
 ## 6. 관련 파일
 
+| 역할 | 클래스 | 위치 |
+|---|---|---|
+| 기분·날씨·계절 → 좌표 | `MoodWeatherSeasonMapper`, `EmotionPoint` | `recommendation/domain` |
+| 좌표를 실제 분포로 보정 | `EmotionCalibrator` | `recommendation/domain` |
+| 점수 계산 | `TrackScorer`, `ScoringWeights` | `recommendation/domain` |
+| 같은 조건 = 같은 곡 | `DeterministicPicker` | `recommendation/domain` |
+| 추천 본체 | `RecommendationService` | `recommendation/service` |
+| 후보 조회 | `TrackRepository`, `CandidateTrack` | `track/repository`, `recommendation/dto` |
+| 차트 수집 | `AppleChartClient`, `ChartCollectService`, `ChartCollectScheduler` | `track/client`, `track/batch` |
+| 설문 수집 | `SurveyEntry`, `SurveyCollectService` | `track/domain`, `track/batch` |
+| 후보 필터 | `TrackFilter`, `KoreanText` | `track/domain` |
+| 감정값 조회 | `FreqBlogClient`, `FeatureFillService` | `track/client`, `track/batch` |
+| 저장 (배치) | `TrackCollector` → `TrackUpsertService`, `TrackFeatureWriter` | `track/batch` |
+| 저장 (일기 유입) | `TrackResolver` | `track/service` |
+| 배치 트리거 | `AdminBatchController` | `track/controller` |
+
+**공통 유틸**
+
 | 역할 | 클래스 |
 |---|---|
-| 기분·날씨·계절 → 좌표 | `MoodWeatherSeasonMapper` |
-| 좌표를 실제 분포로 보정 | `EmotionCalibrator` |
-| 점수 계산 | `TrackScorer`, `ScoringWeights` |
-| 같은 조건 = 같은 곡 | `DeterministicPicker` |
-| 추천 본체 | `RecommendationService` |
-| 차트 수집 | `AppleChartClient`, `ChartCollectService` |
-| 설문 수집 | `SurveyEntry`, `SurveyCollectService` |
-| 후보 필터 | `TrackFilter` |
-| 감정값 조회 | `FreqBlogClient`, `FeatureFillService` |
-| 저장 | `TrackUpsertService`, `TrackFeatureWriter` |
+| 외부 API용 `RestClient` 생성 (타임아웃 일괄) | `common/http/RestClients` |
+| 호출 간격 대기 (`InterruptedException` 처리 포함) | `common/util/Throttle` |

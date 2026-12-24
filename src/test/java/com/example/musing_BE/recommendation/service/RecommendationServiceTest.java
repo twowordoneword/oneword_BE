@@ -8,8 +8,6 @@ import com.example.musing_BE.recommendation.domain.MoodWeatherSeasonMapper;
 import com.example.musing_BE.recommendation.domain.ScoringWeights;
 import com.example.musing_BE.recommendation.domain.TrackScorer;
 import com.example.musing_BE.recommendation.dto.CandidateTrack;
-import com.example.musing_BE.recommendation.dto.RecommendationResponse;
-import com.example.musing_BE.security.CurrentUserProvider;
 import com.example.musing_BE.track.repository.TrackRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -24,6 +22,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -36,7 +36,6 @@ import static org.mockito.BDDMockito.given;
 class RecommendationServiceTest {
 
     @Mock TrackRepository trackRepository;
-    @Mock CurrentUserProvider currentUserProvider;
 
     RecommendationService service;
 
@@ -56,13 +55,11 @@ class RecommendationServiceTest {
 
         service = new RecommendationService(
                 trackRepository,
-                currentUserProvider,
                 new MoodWeatherSeasonMapper(),
                 new EmotionCalibrator(),
                 new TrackScorer(weights),
                 weights,
                 new DeterministicPicker());
-        given(currentUserProvider.getCurrentUserId()).willReturn(1L);
         ReflectionTestUtils.setField(service, "matchSeedLanguage", true);
     }
 
@@ -83,15 +80,45 @@ class RecommendationServiceTest {
                 null, null, null, "Pop", false);
     }
 
+    /** 처음 받기와 같은 조건 — 꼭 뺄 곡도 salt도 없다. 후보가 없으면 null. */
+    private CandidateTrack pick(Mood mood, Weather weather, String seedName, String seedArtist) {
+        return service.pick(1L, mood, weather, DATE, seedName, seedArtist, Set.of(), null).orElse(null);
+    }
+
     @Test
-    @DisplayName("후보가 아예 없으면 track = null")
+    @DisplayName("다시 뽑기: 꼭 뺄 곡은 같은 기분·날씨여도 다시 나오지 않는다")
+    void excludeIdsAreNeverPicked() {
+        List<CandidateTrack> pool = IntStream.rangeClosed(1, 10)
+                .mapToObj(i -> scored(i, "곡" + i, 0.70, 0.35)).toList();
+        given(trackRepository.findScorable()).willReturn(pool);
+        given(trackRepository.findRecentlyRecommendedTrackIds(anyLong(), any())).willReturn(List.of());
+
+        CandidateTrack first = pick(Mood.CALM, Weather.WIND, null, null);
+        CandidateTrack second = service.pick(1L, Mood.CALM, Weather.WIND, DATE, null, null,
+                Set.of(first.id()), "reroll").orElseThrow();
+
+        assertThat(second.id()).isNotEqualTo(first.id());
+    }
+
+    @Test
+    @DisplayName("꼭 뺄 곡을 빼고 나서 후보가 없으면 포기하지 않고 빈 값")
+    void excludeIdsAreStrict() {
+        given(trackRepository.findScorable()).willReturn(List.of(scored(1L, "유일한 곡", 0.70, 0.35)));
+        given(trackRepository.findRecentlyRecommendedTrackIds(anyLong(), any())).willReturn(List.of());
+
+        assertThat(service.pick(1L, Mood.CALM, Weather.WIND, DATE, null, null, Set.of(1L), "reroll"))
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("후보가 아예 없으면 빈 값")
     void emptyPoolReturnsNull() {
         given(trackRepository.findScorable()).willReturn(List.of());
         given(trackRepository.findPlayable()).willReturn(List.of());
 
-        RecommendationResponse res = service.recommend(Mood.CALM, Weather.WIND, DATE, null, null);
+        CandidateTrack res = pick(Mood.CALM, Weather.WIND, null, null);
 
-        assertThat(res.track()).isNull();
+        assertThat(res).isNull();
     }
 
     @Test
@@ -101,10 +128,10 @@ class RecommendationServiceTest {
         given(trackRepository.findPlayable()).willReturn(List.of(unscored(1L, "폴백곡")));
         given(trackRepository.findRecentlyRecommendedTrackIds(anyLong(), any())).willReturn(List.of());
 
-        RecommendationResponse res = service.recommend(Mood.CALM, Weather.WIND, DATE, null, null);
+        CandidateTrack res = pick(Mood.CALM, Weather.WIND, null, null);
 
-        assertThat(res.track()).isNotNull();
-        assertThat(res.track().name()).isEqualTo("폴백곡");
+        assertThat(res).isNotNull();
+        assertThat(res.name()).isEqualTo("폴백곡");
     }
 
     @Test
@@ -116,10 +143,10 @@ class RecommendationServiceTest {
                 scored(3L, "곡C", 0.72, 0.37)));
         given(trackRepository.findRecentlyRecommendedTrackIds(anyLong(), any())).willReturn(List.of());
 
-        String first = service.recommend(Mood.CALM, Weather.WIND, DATE, null, null).track().name();
+        String first = pick(Mood.CALM, Weather.WIND, null, null).name();
 
         for (int i = 0; i < 20; i++) {
-            assertThat(service.recommend(Mood.CALM, Weather.WIND, DATE, null, null).track().name())
+            assertThat(pick(Mood.CALM, Weather.WIND, null, null).name())
                     .isEqualTo(first);
         }
     }
@@ -132,9 +159,9 @@ class RecommendationServiceTest {
                 scored(2L, "새 곡", 0.70, 0.35)));
         given(trackRepository.findRecentlyRecommendedTrackIds(anyLong(), any())).willReturn(List.of(1L));
 
-        RecommendationResponse res = service.recommend(Mood.CALM, Weather.WIND, DATE, null, null);
+        CandidateTrack res = pick(Mood.CALM, Weather.WIND, null, null);
 
-        assertThat(res.track().name()).isEqualTo("새 곡");
+        assertThat(res.name()).isEqualTo("새 곡");
     }
 
     @Test
@@ -143,10 +170,10 @@ class RecommendationServiceTest {
         given(trackRepository.findScorable()).willReturn(List.of(scored(1L, "유일한 곡", 0.70, 0.35)));
         given(trackRepository.findRecentlyRecommendedTrackIds(anyLong(), any())).willReturn(List.of(1L));
 
-        RecommendationResponse res = service.recommend(Mood.CALM, Weather.WIND, DATE, null, null);
+        CandidateTrack res = pick(Mood.CALM, Weather.WIND, null, null);
 
-        assertThat(res.track()).isNotNull();   // 곡은 반드시 준다
-        assertThat(res.track().name()).isEqualTo("유일한 곡");
+        assertThat(res).isNotNull();   // 곡은 반드시 준다
+        assertThat(res.name()).isEqualTo("유일한 곡");
     }
 
     @Test
@@ -160,9 +187,9 @@ class RecommendationServiceTest {
                 scored(2L, "정반대 곡", 0.05, 0.95)));
         given(trackRepository.findRecentlyRecommendedTrackIds(anyLong(), any())).willReturn(List.of());
 
-        RecommendationResponse res = service.recommend(Mood.CALM, Weather.WIND, DATE, null, null);
+        CandidateTrack res = pick(Mood.CALM, Weather.WIND, null, null);
 
-        assertThat(res.track().name()).isEqualTo("딱 맞는 곡");
+        assertThat(res.name()).isEqualTo("딱 맞는 곡");
     }
 
     @Test
@@ -173,9 +200,9 @@ class RecommendationServiceTest {
                 scored(2L, "리도어 곡", "리도어", 0.50, 0.50, true)));   // 한국 곡이라 이쪽
         given(trackRepository.findRecentlyRecommendedTrackIds(anyLong(), any())).willReturn(List.of());
 
-        RecommendationResponse res = service.recommend(Mood.CALM, Weather.WIND, DATE, "영원은 그렇듯", "리도어");
+        CandidateTrack res = pick(Mood.CALM, Weather.WIND, "영원은 그렇듯", "리도어");
 
-        assertThat(res.track().artist()).isEqualTo("리도어");
+        assertThat(res.artist()).isEqualTo("리도어");
     }
 
     @Test
@@ -186,9 +213,9 @@ class RecommendationServiceTest {
                 scored(2L, "리도어 곡", "리도어", 0.70, 0.35, true)));
         given(trackRepository.findRecentlyRecommendedTrackIds(anyLong(), any())).willReturn(List.of());
 
-        RecommendationResponse res = service.recommend(Mood.CALM, Weather.WIND, DATE, "God's Plan", "Drake");
+        CandidateTrack res = pick(Mood.CALM, Weather.WIND, "God's Plan", "Drake");
 
-        assertThat(res.track().artist()).isEqualTo("Drake");
+        assertThat(res.artist()).isEqualTo("Drake");
     }
 
     @Test
@@ -198,10 +225,10 @@ class RecommendationServiceTest {
                 scored(1L, "Drake 곡", "Drake", 0.70, 0.35, false)));
         given(trackRepository.findRecentlyRecommendedTrackIds(anyLong(), any())).willReturn(List.of());
 
-        RecommendationResponse res = service.recommend(Mood.CALM, Weather.WIND, DATE, "영원은 그렇듯", "리도어");
+        CandidateTrack res = pick(Mood.CALM, Weather.WIND, "영원은 그렇듯", "리도어");
 
-        assertThat(res.track()).isNotNull();
-        assertThat(res.track().artist()).isEqualTo("Drake");
+        assertThat(res).isNotNull();
+        assertThat(res.artist()).isEqualTo("Drake");
     }
 
     @Test
@@ -211,9 +238,9 @@ class RecommendationServiceTest {
                 scored(1L, "Drake 곡", "Drake", 0.70, 0.35, false)));
         given(trackRepository.findRecentlyRecommendedTrackIds(anyLong(), any())).willReturn(List.of());
 
-        RecommendationResponse res = service.recommend(Mood.CALM, Weather.WIND, DATE, null, null);
+        CandidateTrack res = pick(Mood.CALM, Weather.WIND, null, null);
 
-        assertThat(res.track()).isNotNull();
+        assertThat(res).isNotNull();
     }
 
     @Test
@@ -230,8 +257,8 @@ class RecommendationServiceTest {
         given(trackRepository.findScorable()).willReturn(pool);
         given(trackRepository.findRecentlyRecommendedTrackIds(anyLong(), any())).willReturn(List.of());
 
-        String joy = service.recommend(Mood.JOY, Weather.SUNNY, DATE, null, null).track().name();
-        String sad = service.recommend(Mood.SAD, Weather.RAIN, DATE, null, null).track().name();
+        String joy = pick(Mood.JOY, Weather.SUNNY, null, null).name();
+        String sad = pick(Mood.SAD, Weather.RAIN, null, null).name();
 
         assertThat(joy).isEqualTo("밝고 신나는 곡");
         assertThat(sad).isEqualTo("어둡고 잔잔한 곡");

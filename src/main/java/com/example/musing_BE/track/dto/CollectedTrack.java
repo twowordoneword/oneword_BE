@@ -13,4 +13,9 @@ public record CollectedTrack(
         String artworkUrl,
         String previewUrl,
         String genre
-) {}
+) {
+    /** 응답용으로 줄인다. 식별자·장르는 앱에 내보내지 않는다. */
+    public TrackInfoResponse toTrackInfo() {
+        return new TrackInfoResponse(name, artist, album, artworkUrl, previewUrl);
+    }
+}

@@ -1,5 +1,5 @@
 -- 뮤징(musing) 스키마 — MySQL 8 / MariaDB 10.6+
--- charset: utf8mb4 (한글 mood/weather 저장)
+-- charset: utf8mb4 (한글 저장)
 
 CREATE DATABASE IF NOT EXISTS musing
   DEFAULT CHARACTER SET utf8mb4
@@ -68,18 +68,12 @@ CREATE TABLE IF NOT EXISTS diaries (
     id         BIGINT       NOT NULL AUTO_INCREMENT,
     user_id    BIGINT       NOT NULL,
     diary_date DATE         NOT NULL,
-    title      VARCHAR(255) NULL,
-    body       TEXT         NULL,
-    mood       VARCHAR(10)  NOT NULL,   -- 기쁨|우울|슬픔|화남|평온|보통|답답|모름
-    weather    VARCHAR(10)  NOT NULL,   -- 맑음|흐림|비|눈|바람
     created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     UNIQUE KEY uq_diaries_user_date (user_id, diary_date),
     KEY idx_diaries_user_date (user_id, diary_date),
-    CONSTRAINT fk_diaries_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
-    CONSTRAINT chk_diaries_mood    CHECK (mood    IN ('기쁨','우울','슬픔','화남','평온','보통','답답','모름')),
-    CONSTRAINT chk_diaries_weather CHECK (weather IN ('맑음','흐림','비','눈','바람'))
+    CONSTRAINT fk_diaries_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 -- ------------------------------------------------------------------
@@ -97,4 +91,27 @@ CREATE TABLE IF NOT EXISTS diary_tracks (
     CONSTRAINT fk_dt_diary FOREIGN KEY (diary_id) REFERENCES diaries (id) ON DELETE CASCADE,
     CONSTRAINT fk_dt_track FOREIGN KEY (track_id) REFERENCES tracks  (id) ON DELETE CASCADE,
     CONSTRAINT chk_dt_role CHECK (role IN ('MY','RECOMMENDED'))
+) ENGINE=InnoDB;
+
+-- ------------------------------------------------------------------
+-- DAILY_RECOMMENDATION (오늘의 곡 상태 — 사용자·날짜마다 1행. 기분·날씨는 저장하지 않음)
+-- ------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS daily_recommendations (
+    id                   BIGINT   NOT NULL AUTO_INCREMENT,
+    user_id              BIGINT   NOT NULL,
+    rec_date             DATE     NOT NULL,
+    first_track_id       BIGINT   NULL,      -- 처음 받은 곡
+    first_seed_track_id  BIGINT   NULL,      -- 그때의 나의 음악
+    second_track_id      BIGINT   NULL,      -- 다시 뽑은 곡
+    second_seed_track_id BIGINT   NULL,
+    reroll_used          BOOLEAN  NOT NULL DEFAULT FALSE,  -- 기록을 지워도 유지
+    created_at           DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at           DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_daily_rec_user_date (user_id, rec_date),
+    CONSTRAINT fk_daily_rec_user        FOREIGN KEY (user_id)              REFERENCES users  (id) ON DELETE CASCADE,
+    CONSTRAINT fk_daily_rec_first       FOREIGN KEY (first_track_id)       REFERENCES tracks (id) ON DELETE SET NULL,
+    CONSTRAINT fk_daily_rec_first_seed  FOREIGN KEY (first_seed_track_id)  REFERENCES tracks (id) ON DELETE SET NULL,
+    CONSTRAINT fk_daily_rec_second      FOREIGN KEY (second_track_id)      REFERENCES tracks (id) ON DELETE SET NULL,
+    CONSTRAINT fk_daily_rec_second_seed FOREIGN KEY (second_seed_track_id) REFERENCES tracks (id) ON DELETE SET NULL
 ) ENGINE=InnoDB;

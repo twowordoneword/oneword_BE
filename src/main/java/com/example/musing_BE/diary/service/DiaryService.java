@@ -2,9 +2,10 @@ package com.example.musing_BE.diary.service;
 
 import com.example.musing_BE.common.exception.BusinessException;
 import com.example.musing_BE.common.exception.ErrorCode;
+import com.example.musing_BE.common.time.RecordDateProvider;
 import com.example.musing_BE.diary.domain.TrackRole;
 import com.example.musing_BE.diary.dto.DiaryDetailResponse;
-import com.example.musing_BE.diary.dto.DiaryUpsertRequest;
+import com.example.musing_BE.diary.dto.DiaryCreateRequest;
 import com.example.musing_BE.diary.dto.MonthlyDiaryResponse;
 import com.example.musing_BE.diary.dto.TrackDto;
 import com.example.musing_BE.diary.entity.Diary;
@@ -13,6 +14,8 @@ import com.example.musing_BE.diary.dto.DiaryTrackArchiveResponse;
 import com.example.musing_BE.diary.entity.DiaryTrack;
 import com.example.musing_BE.diary.repository.DiaryRepository;
 import com.example.musing_BE.diary.repository.DiaryTrackRepository;
+import com.example.musing_BE.recommendation.entity.DailyRecommendation;
+import com.example.musing_BE.recommendation.repository.DailyRecommendationRepository;
 import com.example.musing_BE.track.entity.Track;
 import com.example.musing_BE.track.repository.TrackRepository;
 import com.example.musing_BE.track.service.TrackResolver;
@@ -20,13 +23,11 @@ import com.example.musing_BE.security.CurrentUserProvider;
 import com.example.musing_BE.user.entity.User;
 import com.example.musing_BE.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.YearMonth;
-import java.time.ZoneId;
 import java.util.List;
 
 @Service
@@ -36,13 +37,12 @@ public class DiaryService {
 
     private final DiaryRepository diaryRepository;
     private final DiaryTrackRepository diaryTrackRepository;
+    private final DailyRecommendationRepository dailyRecommendationRepository;
     private final TrackRepository trackRepository;
     private final TrackResolver trackResolver;
     private final UserRepository userRepository;
     private final CurrentUserProvider currentUserProvider;
-
-    /** 일기 날짜 기준 타임존 (KST) */
-    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+    private final RecordDateProvider recordDateProvider;
 
     /** 월별 기록 조회 (캘린더). month = "YYYY-MM" */
     public MonthlyDiaryResponse getMonthly(String month) {
@@ -88,53 +88,77 @@ public class DiaryService {
         return toDetail(userId, diary);
     }
 
-    /** 일기 작성 */
+    /**
+     * 기록 저장 — 그날 받은 추천곡 중 고른 쪽을 기록으로 남긴다.
+     *
+     * <p>오늘인지 검사하지 않는다. 추천 상태가 있다는 것이 곧 그날 받았다는 뜻이라,
+     * 03:59에 받고 04:01에 저장해도 그날 기록으로 남는다.
+     */
     @Transactional
-    public DiaryDetailResponse create(DiaryUpsertRequest req) {
+    public DiaryDetailResponse create(DiaryCreateRequest req) {
         Long userId = currentUserProvider.getCurrentUserId();
         validateNotFuture(req.date());
+        // 다시 뽑기와 동시에 들어와도 저장이 그 결과를 보고 고르도록 추천 상태 행을 잠근다.
+        DailyRecommendation state = dailyRecommendationRepository.findForUpdate(userId, req.date())
+                .orElseThrow(() -> new BusinessException(ErrorCode.RECOMMENDATION_NOT_ISSUED));
         if (diaryRepository.existsByUserIdAndDiaryDate(userId, req.date())) {
             throw new BusinessException(ErrorCode.DIARY_ALREADY_EXISTS);
+        }
+        Track todayTrack = state.trackOf(req.pick());
+        if (todayTrack == null) {
+            throw new BusinessException(ErrorCode.RECOMMENDATION_NOT_ISSUED);
         }
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
 
-        Diary diary = Diary.create(user, req.date(), req.title(), req.body(), req.mood(), req.weather());
-        attachTracks(diary, req);
+        Diary diary = Diary.create(user, req.date());
+        Track myTrack = state.seedOf(req.pick());
+        if (myTrack != null) {
+            diary.attachTrack(myTrack, TrackRole.MY);
+        }
+        diary.attachTrack(todayTrack, TrackRole.RECOMMENDED);
         return toDetail(userId, diaryRepository.save(diary));
     }
 
-    /** 일기 수정 (전체 교체) */
+    /**
+     * 저장한 뒤 나의 음악을 담거나 바꾼다. 그날에만 된다.
+     *
+     * <p>오늘의 음악은 그대로 둔다. 나중에 고른 곡으로 추천을 다시 하지 않는다.
+     */
     @Transactional
-    public DiaryDetailResponse update(LocalDate date, DiaryUpsertRequest req) {
+    public DiaryDetailResponse putMyTrack(LocalDate date, TrackDto myTrack) {
         Long userId = currentUserProvider.getCurrentUserId();
-        if (req.date() != null && !date.equals(req.date())) {
-            throw new BusinessException(ErrorCode.VALIDATION_ERROR); // 경로 날짜 ≠ 바디 날짜
+        if (!date.equals(recordDateProvider.today())) {
+            throw new BusinessException(ErrorCode.MY_TRACK_CLOSED);
         }
-        validateNotFuture(date);
+        // 동시에 두 번 담아도 늦은 쪽이 먼저 담긴 곡을 보고 바꾸도록, 기록을 읽기 전에 추천 상태 행을 잠근다.
+        dailyRecommendationRepository.findForUpdate(userId, date);
         Diary diary = diaryRepository.findByUserIdAndDiaryDate(userId, date)
                 .orElseThrow(() -> new BusinessException(ErrorCode.DIARY_NOT_FOUND));
-        diary.update(req.title(), req.body(), req.mood(), req.weather());
-        diary.clearTracks();          // 기존 곡 연결 제거(orphanRemoval)
-        diaryRepository.flush();      // DELETE를 INSERT보다 먼저 실행 → uq_diary_role 충돌 방지
-        attachTracks(diary, req);     // 새로 설정
+        Track track = trackRepository.getReferenceById(trackResolver.resolveId(myTrack));
+        diary.putMyTrack(track);
         return toDetail(userId, diary);
     }
 
-    /** 일기 삭제 */
+    /**
+     * 기록 삭제. 같은 날 다시 받을 수 있도록 추천 상태의 곡 칸도 비운다.
+     * 다시 뽑기 사용 여부는 남겨, 지우고 다시 받는 것으로 횟수를 늘릴 수 없게 한다.
+     */
     @Transactional
     public void delete(LocalDate date) {
         Long userId = currentUserProvider.getCurrentUserId();
         Diary diary = diaryRepository.findByUserIdAndDiaryDate(userId, date)
                 .orElseThrow(() -> new BusinessException(ErrorCode.DIARY_NOT_FOUND));
         diaryRepository.delete(diary); // diary_tracks는 CASCADE/orphanRemoval로 함께 삭제
+        dailyRecommendationRepository.findForUpdate(userId, date)
+                .ifPresent(DailyRecommendation::clearPicks);
     }
 
     // ----- helpers -----
 
-    /** 미래 날짜 일기 작성 차단. 오늘(KST)까지만 허용. */
+    /** 미래 날짜 일기 작성 차단. 오늘까지만 허용(하루는 새벽 4시에 바뀐다). */
     private void validateNotFuture(LocalDate date) {
-        if (date.isAfter(LocalDate.now(KST))) {
+        if (date.isAfter(recordDateProvider.today())) {
             throw new BusinessException(ErrorCode.FUTURE_DATE_NOT_ALLOWED);
         }
     }
@@ -143,31 +167,5 @@ public class DiaryService {
     private DiaryDetailResponse toDetail(Long userId, Diary diary) {
         long seq = diaryRepository.countSeqUpTo(userId, diary.getId());
         return DiaryDetailResponse.from(diary, seq);
-    }
-
-    private void attachTracks(Diary diary, DiaryUpsertRequest req) {
-        if (req.myTrack() != null) {
-            diary.attachTrack(upsertTrack(req.myTrack()), TrackRole.MY);
-        }
-        if (req.todayTrack() != null) {
-            diary.attachTrack(upsertTrack(req.todayTrack()), TrackRole.RECOMMENDED);
-        }
-    }
-
-    /**
-     * 곡 마스터 upsert: 이미 있으면 메타(앨범/커버/미리듣기) 갱신 후 재사용, 없으면 신규 저장.
-     *
-     * <p>서로 다른 사용자가 같은 곡을 동시에 처음 저장하면 조회-저장 사이에서
-     * {@code uq_tracks_name_artist}에 걸린다. 그때는 이미 다른 트랜잭션이 행을 만들어 뒀으므로
-     * 새 트랜잭션에서 한 번 더 조회하면 성공한다. 두 번째도 실패하면 진짜 충돌이라 그대로 올려보낸다.
-     */
-    private Track upsertTrack(TrackDto dto) {
-        Long trackId;
-        try {
-            trackId = trackResolver.resolveId(dto);
-        } catch (DataIntegrityViolationException e) {
-            trackId = trackResolver.resolveId(dto);
-        }
-        return trackRepository.getReferenceById(trackId);
     }
 }

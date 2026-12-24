@@ -1,6 +1,5 @@
 package com.example.musing_BE.diary.dto;
 
-import com.example.musing_BE.diary.domain.Mood;
 import com.example.musing_BE.diary.domain.TrackRole;
 import com.example.musing_BE.diary.entity.DiaryTrack;
 import com.example.musing_BE.track.entity.Track;
@@ -28,8 +27,7 @@ public record DiaryTrackArchiveResponse(
             String album,
             String artworkUrl,
             String previewUrl,
-            TrackRole role,
-            Mood mood
+            TrackRole role
     ) {
         public static Item from(DiaryTrack diaryTrack) {
             Track track = diaryTrack.getTrack();
@@ -40,8 +38,7 @@ public record DiaryTrackArchiveResponse(
                     track.getAlbum(),
                     track.getArtworkUrl(),
                     track.getPreviewUrl(),
-                    diaryTrack.getRole(),
-                    diaryTrack.getDiary().getMood()
+                    diaryTrack.getRole()
             );
         }
     }
