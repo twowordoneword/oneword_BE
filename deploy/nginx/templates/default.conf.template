@@ -7,8 +7,13 @@ limit_req_zone $binary_remote_addr zone=auth:10m rate=10r/m;
 limit_req_zone $binary_remote_addr zone=api:10m rate=10r/s;
 limit_req_status 429;
 
+# 앱 컨테이너는 재배포하거나 서버를 껐다 켜면 내부 주소가 바뀔 수 있다.
+# Docker의 이름 서버에 계속 물어 새 주소를 따라간다. 없으면 옛 주소로 보내 502가 난다.
+resolver 127.0.0.11 valid=5s ipv6=off;
+
 upstream musing_app {
-    server app:8080;
+    zone musing_app 64k;
+    server app:8080 resolve;
 }
 
 server {

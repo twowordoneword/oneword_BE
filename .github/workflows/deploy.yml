@@ -113,7 +113,7 @@ jobs:
             $COMPOSE up -d --remove-orphans
 
             if wait_ready; then
-              # 앱 컨테이너가 새로 만들어지면 주소가 바뀔 수 있다. nginx가 새 주소와 설정을 읽게 한다.
+              # 이번에 복사한 nginx 설정을 읽게 한다.
               $COMPOSE restart nginx
               echo "$APP_IMAGE" > .deployed-image
               echo "배포 완료: $APP_IMAGE"
