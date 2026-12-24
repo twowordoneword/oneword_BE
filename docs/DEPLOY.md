@@ -15,6 +15,7 @@ EC2 ── nginx(80/443, TLS·요청 제한) ──▶ app(127.0.0.1:8080) ─�
 | `deploy/nginx/templates/default.conf.template` | HTTPS, 로그인 요청 제한, 관리자 API 외부 차단 |
 | `deploy/.env.prod.example` | 서버 `.env` 양식 |
 | `deploy/schema-check.sql` | 운영 DB 스키마 드리프트 점검 |
+| `deploy/export-tracks.sql` | 추천 후보 곡과 감정값을 운영 DB로 옮길 INSERT 문 생성 |
 | `.github/workflows/deploy.yml` | 자동 배포 |
 
 ---
@@ -74,12 +75,27 @@ sudo certbot certonly --webroot -w /home/$USER/musing/certbot-www -d <도메인>
 
 ## 배포
 
-- **자동** — `main`에 머지 → CI 통과 → Deploy 실행.
-- **수동** — Actions → Deploy → Run workflow.
+- **수동(지금)** — Actions → Deploy → Run workflow.
+- **자동** — 서버와 시크릿을 준비하고 수동 배포가 한 번 성공한 뒤, `deploy.yml`의 `workflow_run` 주석을 풀면 `main` 머지 → CI 통과 → Deploy 순으로 실행된다.
 
 배포 스크립트는 `GET /api/v1/auth/me`가 401을 돌려줄 때까지 최대 90초 기다린다. 응답이 없으면 앱 로그를 출력하고
 **직전 이미지(`~/musing/.deployed-image`)로 자동 롤백**한 뒤 워크플로를 실패로 끝낸다.
 운영 설정이 규칙을 어기면 `ProductionConfigGuard`가 기동을 막으므로 이 단계에서 드러난다 (README "운영 설정 점검").
+
+### 첫 배포 뒤: 추천 후보 곡 넣기
+새 DB에는 표만 있고 곡이 없어서 이 단계를 건너뛰면 추천할 노래가 없다.
+곡마다의 감정값(valence·energy 등)은 `tracks` 표에 있으므로, 이미 모아 둔 DB에서 뽑아 옮긴다.
+추천 공식의 가중치는 `application.yaml`에 있어 따로 옮기지 않는다.
+
+```bash
+# 1) 곡을 모아 둔 컴퓨터에서 (사용자가 고른 곡은 빠진다)
+mysql --default-character-set=utf8mb4 -N -r -h 127.0.0.1 -u musing -p musing < deploy/export-tracks.sql > tracks-seed.sql
+scp tracks-seed.sql ubuntu@<서버>:~/
+
+# 2) 서버에서
+mysql --default-character-set=utf8mb4 -h <rds-endpoint> -u musing -p musing < ~/tracks-seed.sql
+```
+이미 있는 곡은 빈 값만 채우므로 여러 번 실행해도 된다. `tracks-seed.sql`은 커밋하지 않는다.
 
 ### 수동 롤백
 ```bash
@@ -105,8 +121,8 @@ mysql -h <rds-endpoint> -u musing -p musing < deploy/schema-check.sql
 ```
 
 - 첫 번째 결과: 인덱스·외래키 목록. `status`가 전부 `OK`면 통과. 문제 행이 맨 위에 나온다.
-  - `MISSING` — 없음 / `MISMATCH` — 컬럼 순서·유니크·참조가 다름 / `UNEXPECTED` — `users.email` 단일 유니크가 남아 있음(V3 미적용)
-- 두 번째 결과: `flyway_schema_history`. V1~V3가 `success = 1`이어야 한다.
+  - `MISSING` — 없음 / `MISMATCH` — 컬럼 순서·유니크·참조가 다름 / `UNEXPECTED` — `users.email` 단일 유니크가 남아 있거나(V3 미적용), 지운 일기 컬럼이 남아 있음(V4 미적용)
+- 두 번째 결과: `flyway_schema_history`. V1~V5가 `success = 1`이어야 한다.
 
 **새로 만든 RDS**라면 앱이 처음 뜰 때 Flyway가 V1부터 실행하므로 드리프트가 생기지 않는다. 기존 DB를 옮겨 오는 경우에만 특히 주의한다.
 

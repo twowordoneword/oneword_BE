@@ -1,12 +1,14 @@
 name: Deploy
 
-# main에 푸시된 커밋 중 CI가 통과한 것만 배포한다.
+# 아직 서버(EC2)가 없어 수동으로만 실행한다.
+# 서버와 시크릿을 준비하고 수동 배포가 한 번 성공하면 아래 workflow_run 주석을 푼다.
+# 그때부터 main에 푸시된 커밋 중 CI가 통과한 것만 자동으로 배포한다.
 # 수동 배포(workflow_dispatch)는 선택한 브랜치의 최신 커밋을 올린다 — 롤백은 docs/DEPLOY.md 참고.
 on:
-  workflow_run:
-    workflows: [ CI ]
-    types: [ completed ]
-    branches: [ main ]
+  # workflow_run:
+  #   workflows: [ CI ]
+  #   types: [ completed ]
+  #   branches: [ main ]
   workflow_dispatch:
 
 # 배포가 겹치면 뒤에 온 것만 남긴다.

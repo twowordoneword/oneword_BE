@@ -39,7 +39,7 @@ server {
     add_header X-Content-Type-Options "nosniff" always;
 
     server_tokens off;
-    # 일기 본문 5000자 + 곡 정보 정도라 1MB면 충분하다.
+    # 날짜와 곡 정보만 오가므로 1MB면 충분하다.
     client_max_body_size 1m;
 
     proxy_set_header Host              $host;

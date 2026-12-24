@@ -1,7 +1,7 @@
 -- 운영 DB 스키마 드리프트 점검 (#23)
 --
 -- Flyway baseline으로 넘어온 DB는 V1이 실행된 적이 없어 제약이 빠져 있을 수 있다.
--- 마이그레이션(V1~V3)이 정의한 인덱스·외래키가 실제로 있는지 대조한다.
+-- 마이그레이션(V1~V5)이 정의한 인덱스·외래키가 실제로 있는지 대조한다.
 --
 --   mysql -h <rds-endpoint> -u musing -p musing < deploy/schema-check.sql
 --
@@ -27,6 +27,8 @@ WITH expected AS (
     UNION ALL SELECT 'diary_tracks',   'PRIMARY',                     'id',                   1
     UNION ALL SELECT 'diary_tracks',   'uq_diary_role',               'diary_id,role',        1
     UNION ALL SELECT 'diary_tracks',   'idx_diary_tracks_track',      'track_id',             0
+    UNION ALL SELECT 'daily_recommendations', 'PRIMARY',                'id',                   1
+    UNION ALL SELECT 'daily_recommendations', 'uq_daily_rec_user_date', 'user_id,rec_date',     1
 ),
 actual AS (
     SELECT table_name AS tbl,
@@ -61,22 +63,36 @@ WHERE BINARY a.tbl = BINARY 'users' AND BINARY a.cols = BINARY 'email' AND a.uni
 
 UNION ALL
 
--- 3) 외래키: 참조 대상과 ON DELETE CASCADE까지 확인
+-- 3) 일기 내용은 기기에만 저장한다. V4에서 지운 컬럼이 남아 있으면 안 된다.
+SELECT 'column', 'diaries', c.column_name, 'UNEXPECTED', '서버에 두지 않기로 한 컬럼이 남아 있음 — V4 미적용 의심'
+FROM information_schema.columns c
+WHERE c.table_schema = DATABASE()
+  AND BINARY c.table_name = BINARY 'diaries'
+  AND BINARY c.column_name IN (BINARY 'title', BINARY 'body', BINARY 'mood', BINARY 'weather')
+
+UNION ALL
+
+-- 4) 외래키: 참조 대상과 ON DELETE 동작까지 확인
 SELECT 'foreign_key',
        e.tbl,
        e.fk,
        CASE
            WHEN r.constraint_name IS NULL THEN 'MISSING'
-           WHEN BINARY r.referenced_table_name <> BINARY e.ref OR BINARY r.delete_rule <> BINARY 'CASCADE' THEN 'MISMATCH'
+           WHEN BINARY r.referenced_table_name <> BINARY e.ref OR BINARY r.delete_rule <> BINARY e.del THEN 'MISMATCH'
            ELSE 'OK'
        END,
-       CONCAT('expected -> ', e.ref, ' ON DELETE CASCADE / actual -> ',
+       CONCAT('expected -> ', e.ref, ' ON DELETE ', e.del, ' / actual -> ',
               COALESCE(CONCAT(r.referenced_table_name, ' ON DELETE ', r.delete_rule), '-'))
 FROM (
-              SELECT 'refresh_tokens' AS tbl, 'fk_refresh_user' AS fk, 'users' AS ref
-    UNION ALL SELECT 'diaries',      'fk_diaries_user', 'users'
-    UNION ALL SELECT 'diary_tracks', 'fk_dt_diary',     'diaries'
-    UNION ALL SELECT 'diary_tracks', 'fk_dt_track',     'tracks'
+              SELECT 'refresh_tokens' AS tbl, 'fk_refresh_user' AS fk, 'users' AS ref, 'CASCADE' AS del
+    UNION ALL SELECT 'diaries',      'fk_diaries_user', 'users',   'CASCADE'
+    UNION ALL SELECT 'diary_tracks', 'fk_dt_diary',     'diaries', 'CASCADE'
+    UNION ALL SELECT 'diary_tracks', 'fk_dt_track',     'tracks',  'CASCADE'
+    UNION ALL SELECT 'daily_recommendations', 'fk_daily_rec_user',        'users',  'CASCADE'
+    UNION ALL SELECT 'daily_recommendations', 'fk_daily_rec_first',       'tracks', 'SET NULL'
+    UNION ALL SELECT 'daily_recommendations', 'fk_daily_rec_first_seed',  'tracks', 'SET NULL'
+    UNION ALL SELECT 'daily_recommendations', 'fk_daily_rec_second',      'tracks', 'SET NULL'
+    UNION ALL SELECT 'daily_recommendations', 'fk_daily_rec_second_seed', 'tracks', 'SET NULL'
 ) e
 LEFT JOIN information_schema.referential_constraints r
        ON r.constraint_schema = DATABASE()
@@ -86,7 +102,7 @@ LEFT JOIN information_schema.referential_constraints r
 -- 문제가 있는 행을 먼저 보여준다
 ORDER BY BINARY status = BINARY 'OK', tbl, name;
 
--- 4) Flyway 적용 이력 — V3까지 success=1 이어야 한다.
+-- 5) Flyway 적용 이력 — V5까지 success=1 이어야 한다.
 SELECT version, description, success, installed_on
 FROM flyway_schema_history
 ORDER BY installed_rank;
