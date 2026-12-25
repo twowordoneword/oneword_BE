@@ -28,7 +28,7 @@
 
 ## 1. 배치 ① — 후보 풀 수집
 
-`POST /api/v1/admin/batch/chart` · `POST /api/v1/admin/batch/survey`
+`POST /api/v1/admin/batch/catalog` · `POST /api/v1/admin/batch/chart` · `POST /api/v1/admin/batch/survey`
 
 ### 1.1 아티스트를 모은다
 
@@ -39,6 +39,7 @@
 |---|---|---|
 | **Apple 차트** | `rss.marketingtools.apple.com/api/v2/{kr\|us}/music/most-played/100/songs.json` → `artistId` 추출 | `CHART` |
 | **설문** | `"김광석 - 서른 즈음에"` → 파싱 → 곡 검색으로 `artistId` 특정 | `SURVEY` |
+| **확인한 가수 목록** | `docs/catalog_artists.json`의 애플 가수 번호 → 미국 스토어 검색(많이 듣는 순) → 한국 스토어에서 한글 제목 | `SURVEY` |
 | **사용자** | 일기에 곡을 붙이면 자동 유입 | `USER` |
 
 > **설문에서 곡명까지 쓰는 이유** — 가수 이름만으로 검색하면 동명이인이 잡힌다.
@@ -61,7 +62,8 @@ GET itunes.apple.com/lookup?id={artistId}&entity=song&limit=N
 |---|---|
 | `previewUrl` 없음 | 감정값 분석도, 앱 내 재생도 불가능 |
 | 앨범명에 `DJ Mix` | 클럽 믹스 모음집 |
-| 곡명에 `(Live)` `(Inst.)` `(Remix)` `(Remastered)` 등 | 파생 버전. 같은 곡이 여러 개 쌓여 다양성을 깎는다 |
+| 장르가 `낭송`, 곡명이 `Skit`·`Intro` 등 | 앨범 설명 음성이나 콩트. 노래가 아니다 |
+| 곡명에 `(Live)` `(Inst.)` `(250 Remix)` `(Remix)` `(Remastered)` 등 | 파생 버전. 같은 곡이 여러 개 쌓여 다양성을 깎는다 |
 
 ### 1.4 저장
 
@@ -83,7 +85,7 @@ GET itunes.apple.com/lookup?id={artistId}&entity=song&limit=N
 | 컬럼 | 채우는 값 |
 |---|---|
 | `origin` | `CHART` / `SURVEY` / `USER` |
-| `is_korean` | 아티스트명에 한글(가~힣) 포함 여부 |
+| `is_korean` | 가수 목록의 값. 모르는 가수는 아티스트명에 한글이 있는지로 짐작 (`KoreanArtistResolver`) |
 | `genre` | iTunes `primaryGenreName` |
 | `valence` 등 | **아직 비어 있음** → 배치 ②가 채운다 |
 
@@ -100,6 +102,8 @@ GET itunes.apple.com/lookup?id={artistId}&entity=song&limit=N
 ```sql
 SELECT * FROM tracks
  WHERE valence IS NULL AND preview_url IS NOT NULL
+   AND (features_retry_after IS NULL OR features_retry_after <= NOW())
+ ORDER BY id
  LIMIT 200
 ```
 
@@ -109,7 +113,7 @@ SELECT * FROM tracks
 ### 2.2 조회
 
 ```
-GET api.freqblog.com/lookup?track={name}&artist={artist}
+GET api.freqblog.com/lookup?track={name}&artist={artist}&wait=0
     X-Api-Key: {키}
 → { valence, energy, acousticness, bpm, ... 43개 필드 }
 ```
@@ -119,14 +123,13 @@ GET api.freqblog.com/lookup?track={name}&artist={artist}
 ### 2.3 백필 — 카탈로그에 없는 곡
 
 ```
-1차 조회 → 없음 → FreqBlog이 뒤에서 분석 시작(약 15초) → 우리는 빈손
-2차 조회 → 값 수신
+1차 조회 → 202 → FreqBlog이 뒤에서 분석 시작(약 15초)
+같은 배치에서 20초 뒤 2차 조회 → 값 수신 (아직이면 다음 배치에서)
+분석할 음원 없음 → 404 → 알려 준 날짜(보통 7일)까지 대기열에서 뺀다
 ```
 
-실측: 1차 `2/17` → 2차 `11/15`. **배치를 두 번 돌려야 대부분 채워진다.**
-
-> ⚠️ 처음 보는 곡은 **할당량 2건**이 든다(주문 + 수령).
-> 무료 월 1,000건 기준 신규 곡 **약 500곡**이 한 달 한계.
+> FreqBlog 문서 기준, 처음 보는 곡도 **할당량 1건**만 든다. 분석 중에 다시 묻는 호출과 404는 무료다.
+> 무료 월 1,000건이면 한 달에 새 곡 약 1,000곡까지 채울 수 있다.
 
 `429`(할당량·동시성 초과)를 만나면 즉시 중단하고 다음 실행에서 이어간다.
 

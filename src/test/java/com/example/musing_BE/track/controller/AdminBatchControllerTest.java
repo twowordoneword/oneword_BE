@@ -2,6 +2,7 @@ package com.example.musing_BE.track.controller;
 
 import com.example.musing_BE.common.exception.BusinessException;
 import com.example.musing_BE.common.exception.ErrorCode;
+import com.example.musing_BE.track.batch.CatalogCollectService;
 import com.example.musing_BE.track.batch.ChartCollectService;
 import com.example.musing_BE.track.batch.FeatureFillService;
 import com.example.musing_BE.track.batch.SurveyCollectService;
@@ -36,13 +37,14 @@ class AdminBatchControllerTest {
 
     @Mock ChartCollectService chartCollectService;
     @Mock SurveyCollectService surveyCollectService;
+    @Mock CatalogCollectService catalogCollectService;
     @Mock FeatureFillService featureFillService;
     @InjectMocks AdminBatchController controller;
 
     @BeforeEach
     void setUp() {
         ReflectionTestUtils.setField(controller, "adminToken", TOKEN);
-        given(featureFillService.fill()).willReturn(new FeatureFillResult(0, 0, 0, false, 0));
+        given(featureFillService.fill()).willReturn(new FeatureFillResult(0, 0, 0, 0, false, 0));
         given(chartCollectService.collect()).willReturn(new CollectResult(0, 0, 0, 0, 0, 0));
     }
 

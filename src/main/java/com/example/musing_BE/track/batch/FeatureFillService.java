@@ -13,6 +13,8 @@ import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -43,41 +45,65 @@ public class FeatureFillService {
     @Value("${musing.freqblog.request-delay-ms:200}")
     private long requestDelayMs;
 
+    /** 분석을 맡긴 곡을 다시 물어보기 전에 기다리는 시간. 곡당 약 15초 걸린다. */
+    @Value("${musing.freqblog.pending-wait-ms:20000}")
+    private long pendingWaitMs;
+
     public FeatureFillResult fill() {
         Instant start = Instant.now();
         if (!freqBlogClient.isConfigured()) {
             log.warn("FreqBlog API 키가 없어 감정값 배치를 건너뜁니다.");
-            return new FeatureFillResult(0, 0, 0, false, 0);
+            return new FeatureFillResult(0, 0, 0, 0, false, 0);
         }
 
-        List<CandidateTrack> targets = trackRepository.findFeaturePending(Limit.of(Math.max(maxPerRun, 1)));
-        int filled = 0;
-        int notFound = 0;
+        List<CandidateTrack> targets = trackRepository.findFeaturePending(
+                LocalDateTime.now(), Limit.of(Math.max(maxPerRun, 1)));
+        Tally tally = new Tally();
         boolean stoppedByQuota = false;
-
-        for (CandidateTrack t : targets) {
-            try {
-                var features = freqBlogClient.lookup(t.name(), t.artist());
-                if (features.isPresent()) {
-                    var f = features.get();
-                    featureWriter.write(t.id(), f.valence(), f.energy(), f.acousticness(), f.bpm(), SOURCE);
-                    filled++;
-                } else {
-                    // 카탈로그 미보유 곡은 FreqBlog이 뒤에서 분석 중일 수 있다 → 다음 배치에서 다시 시도
-                    notFound++;
-                }
-            } catch (FreqBlogClient.QuotaExceededException e) {
-                log.warn("할당량 초과로 배치 중단 — 지금까지 {}곡 채움", filled);
-                stoppedByQuota = true;
-                break;
+        List<CandidateTrack> pending = List.of();
+        try {
+            pending = askAll(targets, tally);
+            if (!pending.isEmpty()) {
+                // 방금 분석을 맡긴 곡은 곧 끝난다. 한 번 더 물어보는 호출은 할당량에서 빠지지 않는다.
+                Throttle.pause(pendingWaitMs);
+                pending = askAll(pending, tally);
             }
-            Throttle.pause(requestDelayMs);
+        } catch (FreqBlogClient.QuotaExceededException e) {
+            log.warn("할당량 초과로 배치 중단 — 지금까지 {}곡 채움", tally.filled);
+            stoppedByQuota = true;
         }
 
-        FeatureFillResult result = new FeatureFillResult(targets.size(), filled, notFound, stoppedByQuota,
-                Duration.between(start, Instant.now()).toSeconds());
+        FeatureFillResult result = new FeatureFillResult(targets.size(), tally.filled, tally.unavailable,
+                pending.size(), stoppedByQuota, Duration.between(start, Instant.now()).toSeconds());
         log.info("감정값 배치 완료: {}", result);
         return result;
     }
 
+    /** 차례로 물어보고, 아직 분석 중인 곡을 돌려준다. */
+    private List<CandidateTrack> askAll(List<CandidateTrack> tracks, Tally tally) {
+        List<CandidateTrack> pending = new ArrayList<>();
+        for (CandidateTrack t : tracks) {
+            FreqBlogClient.Result r = freqBlogClient.lookup(t.name(), t.artist());
+            switch (r.status()) {
+                case FOUND -> {
+                    var f = r.features();
+                    featureWriter.write(t.id(), f.valence(), f.energy(), f.acousticness(), f.bpm(), SOURCE);
+                    tally.filled++;
+                }
+                case UNAVAILABLE -> {
+                    featureWriter.postpone(t.id(), r.retryAfterDays());
+                    tally.unavailable++;
+                }
+                case PENDING -> pending.add(t);
+                case FAILED -> { /* 다음 배치에서 다시 시도한다 */ }
+            }
+            Throttle.pause(requestDelayMs);
+        }
+        return pending;
+    }
+
+    private static final class Tally {
+        int filled;
+        int unavailable;
+    }
 }
