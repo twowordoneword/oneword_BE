@@ -52,4 +52,33 @@ class TrackFilterTest {
         assertThat(TrackFilter.isUsable(new CollectedTrack(1L, 2L, "곡", null, "앨범", "a", "p", "Pop"))).isFalse();
         assertThat(TrackFilter.isUsable(null)).isFalse();
     }
+
+    @Test
+    @DisplayName("괄호 안에 다른 말이 앞서 붙은 파생 버전도 제외한다")
+    void excludesPrefixedDerivedVersions() {
+        for (String name : new String[]{"Ditto (250 Remix)", "처음처럼 (2004 Live Version)", "ETA (Mixed)",
+                "봄이 온다면 (Drama Ver.) [Inst.]", "나무 (Db 여자키) [MR]", "Mood (Sped Up Version)", "202 (DEMO)",
+                "Lovesick Girls (Japan Version)", "Really (BLACKPINK 2019-2020 WORLD TOUR)"}) {
+            assertThat(TrackFilter.isUsable(track(name, "앨범", "p"))).as(name).isFalse();
+        }
+    }
+
+    @Test
+    @DisplayName("참여 가수 이름이나 평범한 제목은 파생 버전으로 오해하지 않는다")
+    void keepsLookalikes() {
+        for (String name : new String[]{"티격태격 (feat. DPR LIVE)", "Live Forever", "Intro : JANE with FKJ",
+                "Interlude : Shadow", "잔소리 (with 슬옹) [feat. 슬옹]", "안녕 (yours)", "All I Wanna Do (Alive)"}) {
+            assertThat(TrackFilter.isUsable(track(name, "앨범", "p"))).as(name).isTrue();
+        }
+    }
+
+    @Test
+    @DisplayName("노래가 아닌 트랙은 제외한다 — 앨범 설명·콩트·전주만 있는 곡")
+    void excludesNonSongs() {
+        assertThat(TrackFilter.isUsable(new CollectedTrack(1L, 2L, "JENNIE on with the IE", "제니",
+                "앨범", "art", "p", "낭송"))).isFalse();
+        for (String name : new String[]{"Skit: Expectation!", "여름밤 (skit)", "Intro.", "OUTRO"}) {
+            assertThat(TrackFilter.isUsable(track(name, "앨범", "p"))).as(name).isFalse();
+        }
+    }
 }

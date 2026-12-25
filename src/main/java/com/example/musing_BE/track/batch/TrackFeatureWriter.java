@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 /**
  * 감정값을 tracks에 기록한다.
@@ -23,5 +24,12 @@ public class TrackFeatureWriter {
                       BigDecimal acousticness, BigDecimal tempo, String source) {
         trackRepository.findById(trackId)
                 .ifPresent(t -> t.updateFeatures(valence, energy, acousticness, tempo, source));
+    }
+
+    /** 분석할 음원이 없는 곡은 정해진 날까지 대상에서 뺀다. */
+    @Transactional
+    public void postpone(Long trackId, int days) {
+        trackRepository.findById(trackId)
+                .ifPresent(t -> t.postponeFeatures(LocalDateTime.now().plusDays(days)));
     }
 }

@@ -31,7 +31,7 @@ JUnit 5, GitHub Actions
 | `GET /diaries/tracks` | 들려준 노래 모아 보기 |
 | `GET /tracks/search` | 곡 검색 |
 | `GET /stats` | 기록 통계 |
-| `POST /admin/batch/{survey,chart,features}` | 후보 곡과 감정값 모으기 (관리자 토큰 필요) |
+| `POST /admin/batch/{catalog,survey,chart,features}` | 후보 곡과 감정값 모으기 (관리자 토큰 필요) |
 
 ## 폴더
 `src/main/java/com/example/musing_BE` 아래를 기능별로 나눴습니다.

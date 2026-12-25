@@ -9,6 +9,7 @@ import com.example.musing_BE.recommendation.domain.ScoringWeights;
 import com.example.musing_BE.recommendation.domain.TrackScorer;
 import com.example.musing_BE.recommendation.dto.CandidateTrack;
 import com.example.musing_BE.track.repository.TrackRepository;
+import com.example.musing_BE.track.service.KoreanArtistResolver;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -28,6 +29,7 @@ import java.util.stream.IntStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 
 @ExtendWith(MockitoExtension.class)
@@ -59,7 +61,8 @@ class RecommendationServiceTest {
                 new EmotionCalibrator(),
                 new TrackScorer(weights),
                 weights,
-                new DeterministicPicker());
+                new DeterministicPicker(),
+                new KoreanArtistResolver(trackRepository));
         ReflectionTestUtils.setField(service, "matchSeedLanguage", true);
     }
 
@@ -262,5 +265,17 @@ class RecommendationServiceTest {
 
         assertThat(joy).isEqualTo("밝고 신나는 곡");
         assertThat(sad).isEqualTo("어둡고 잔잔한 곡");
+    }
+
+    @Test
+    @DisplayName("영어 이름의 한국 가수를 고르면 한국 곡에서 뽑는다")
+    void englishNamedKoreanSeedStaysKorean() {
+        given(trackRepository.findKnownKorean(eq("BLACKPINK"), any())).willReturn(List.of(true));
+        given(trackRepository.findScorable()).willReturn(List.of(
+                scored(1, "뚜두뚜두", "BLACKPINK", 0.5, 0.5, true),
+                scored(2, "Hello", "Adele", 0.5, 0.5, false)));
+        given(trackRepository.findRecentlyRecommendedTrackIds(anyLong(), any())).willReturn(List.of());
+
+        assertThat(pick(Mood.values()[0], Weather.values()[0], "Lovesick Girls", "BLACKPINK").id()).isEqualTo(1L);
     }
 }

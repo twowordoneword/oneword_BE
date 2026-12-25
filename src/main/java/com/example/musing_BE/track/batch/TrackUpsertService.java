@@ -1,10 +1,10 @@
 package com.example.musing_BE.track.batch;
 
-import com.example.musing_BE.track.domain.KoreanText;
 import com.example.musing_BE.track.domain.TrackOrigin;
 import com.example.musing_BE.track.dto.CollectedTrack;
 import com.example.musing_BE.track.entity.Track;
 import com.example.musing_BE.track.repository.TrackRepository;
+import com.example.musing_BE.track.service.KoreanArtistResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class TrackUpsertService {
 
     private final TrackRepository trackRepository;
+    private final KoreanArtistResolver koreanArtistResolver;
 
     /**
      * 이미 있으면 비어 있는 칸만 채우고, 없으면 새로 넣는다.
@@ -27,7 +28,7 @@ public class TrackUpsertService {
      */
     @Transactional
     public boolean upsert(CollectedTrack c, TrackOrigin origin) {
-        boolean korean = KoreanText.containsHangul(c.artist());
+        boolean korean = koreanArtistResolver.isKorean(c.artist());
         return trackRepository.findByNameAndArtist(c.name(), c.artist())
                 .map(existing -> {
                     existing.updateMeta(c.album(), c.artworkUrl(), c.previewUrl());

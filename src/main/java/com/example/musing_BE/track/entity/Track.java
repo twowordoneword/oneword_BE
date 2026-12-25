@@ -61,6 +61,10 @@ public class Track {
     @Column(name = "features_fetched_at")
     private LocalDateTime featuresFetchedAt;
 
+    /** 분석할 음원이 없다는 답을 받은 곡을 다시 물어볼 시각. null이면 바로 물어봐도 된다. */
+    @Column(name = "features_retry_after")
+    private LocalDateTime featuresRetryAfter;
+
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 
@@ -93,6 +97,12 @@ public class Track {
         this.tempo = tempo;
         this.featuresSource = source;
         this.featuresFetchedAt = LocalDateTime.now();
+        this.featuresRetryAfter = null;
+    }
+
+    /** 감정값을 얻지 못한 곡. 이 시각까지는 다시 묻지 않는다. */
+    public void postponeFeatures(LocalDateTime until) {
+        this.featuresRetryAfter = until;
     }
 
     @Builder

@@ -3,11 +3,15 @@ package com.example.musing_BE.track.repository;
 import com.example.musing_BE.recommendation.dto.CandidateTrack;
 import com.example.musing_BE.track.entity.Track;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -49,9 +53,31 @@ public interface TrackRepository extends JpaRepository<Track, Long> {
                 t.valence, t.energy, t.acousticness, t.genre, t.isKorean)
             from Track t
             where t.valence is null and t.previewUrl is not null
+              and (t.featuresRetryAfter is null or t.featuresRetryAfter <= :now)
             order by t.id asc
             """)
-    List<CandidateTrack> findFeaturePending(Limit limit);
+    List<CandidateTrack> findFeaturePending(@Param("now") LocalDateTime now, Limit limit);
+
+    /**
+     * 수집 배치가 알아낸 이 가수의 한국 가수 여부. 모르면 빈 목록.
+     * 사용자가 붙인 곡(USER)은 가수명만 보고 짐작한 값이라 근거로 쓰지 않는다.
+     */
+    @Query("""
+            select t.isKorean from Track t
+            where t.artist = :artist and t.isKorean is not null
+              and t.origin <> com.example.musing_BE.track.domain.TrackOrigin.USER
+            order by t.id asc
+            """)
+    List<Boolean> findKnownKorean(@Param("artist") String artist, Limit limit);
+
+    /** 가수 표기가 일치하는 곡 전부의 한국 가수 여부를 맞춘다. */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update Track t set t.isKorean = :korean
+            where t.artist in :artists and (t.isKorean is null or t.isKorean <> :korean)
+            """)
+    int updateKorean(@Param("artists") Collection<String> artists, @Param("korean") boolean korean);
 
     /**
      * 최근 N일 안에 이 사용자에게 추천된 곡 ID (§5.2).

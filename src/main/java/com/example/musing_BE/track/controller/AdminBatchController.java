@@ -3,9 +3,12 @@ package com.example.musing_BE.track.controller;
 import com.example.musing_BE.common.exception.BusinessException;
 import com.example.musing_BE.common.exception.ErrorCode;
 import com.example.musing_BE.common.response.ApiResponse;
+import com.example.musing_BE.track.batch.CatalogCollectService;
 import com.example.musing_BE.track.batch.ChartCollectService;
 import com.example.musing_BE.track.batch.FeatureFillService;
 import com.example.musing_BE.track.batch.SurveyCollectService;
+import com.example.musing_BE.track.dto.CatalogCollectRequest;
+import com.example.musing_BE.track.dto.CatalogCollectResult;
 import com.example.musing_BE.track.dto.CollectResult;
 import com.example.musing_BE.track.dto.FeatureFillResult;
 import com.example.musing_BE.track.dto.SurveyCollectRequest;
@@ -39,6 +42,7 @@ public class AdminBatchController {
 
     private final ChartCollectService chartCollectService;
     private final SurveyCollectService surveyCollectService;
+    private final CatalogCollectService catalogCollectService;
     private final FeatureFillService featureFillService;
 
     @Value("${musing.admin.token:}")
@@ -52,6 +56,15 @@ public class AdminBatchController {
         assertAdmin(token);
         return ApiResponse.ok(
                 surveyCollectService.collect(req.artists(), req.storefront(), req.songsPerArtist()));
+    }
+
+    /** 확인을 마친 가수 목록으로 후보 풀 수집. 가수 1명당 6~9초(속도 제한)라 10명씩 나눠 부른다. */
+    @PostMapping("/catalog")
+    public ApiResponse<CatalogCollectResult> collectCatalog(
+            @RequestHeader(value = "X-Admin-Token", required = false) String token,
+            @Valid @RequestBody CatalogCollectRequest req) {
+        assertAdmin(token);
+        return ApiResponse.ok(catalogCollectService.collect(req.artists(), req.songsPerArtist()));
     }
 
     /** 차트에서 후보 풀 수집 (차트 → 아티스트 카탈로그 확장). 수 분~수십 분 소요. */

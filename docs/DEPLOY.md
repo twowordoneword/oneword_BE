@@ -216,7 +216,7 @@ docker compose -f docker-compose.prod.yml exec -T db sh -c \
 
 - 첫 번째 결과: 인덱스·외래키 목록. `status`가 전부 `OK`면 통과. 문제 행이 맨 위에 나온다.
   - `MISSING` — 없음 / `MISMATCH` — 컬럼 순서·유니크·참조가 다름 / `UNEXPECTED` — `users.email` 단일 유니크가 남아 있거나(V3 미적용), 지운 일기 컬럼이 남아 있음(V4 미적용)
-- 두 번째 결과: `flyway_schema_history`. V1~V5가 `success = 1`이어야 한다.
+- 두 번째 결과: `flyway_schema_history`. V1~V7이 `success = 1`이어야 한다.
 
 **새로 만든 DB**라면 앱이 처음 뜰 때 Flyway가 V1부터 실행하므로 드리프트가 생기지 않는다. 기존 DB를 옮겨 오는 경우에만 특히 주의한다.
 

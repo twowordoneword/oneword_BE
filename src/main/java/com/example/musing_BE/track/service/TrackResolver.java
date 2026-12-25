@@ -25,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class TrackResolver {
 
     private final TrackRepository trackRepository;
+    private final KoreanArtistResolver koreanArtistResolver;
 
     /**
      * 이미 있으면 메타(앨범·커버·미리듣기)를 갱신해 재사용하고, 없으면 새로 넣는다.
@@ -40,6 +41,6 @@ public class TrackResolver {
                 })
                 // saveAndFlush로 INSERT를 지금 보낸다. 커밋까지 미루면 제약 위반이 호출부가 아니라
                 // 트랜잭션 커밋 시점에 터져 재시도 지점을 잡기 어렵다.
-                .orElseGet(() -> trackRepository.saveAndFlush(dto.toNewEntity()).getId());
+                .orElseGet(() -> trackRepository.saveAndFlush(dto.toNewEntity(koreanArtistResolver.isKorean(dto.artist()))).getId());
     }
 }

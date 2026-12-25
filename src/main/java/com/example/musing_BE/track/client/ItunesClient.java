@@ -302,6 +302,33 @@ public class ItunesClient {
     }
 
     /**
+     * 가수의 곡을 <b>많이 듣는 순</b>으로 찾는다. 카탈로그 조회는 순서가 뒤죽박죽이라
+     * 앞에서 몇 곡만 자르면 대표곡이 빠진다.
+     * (배치 경로 — 실패 시 빈 목록)
+     */
+    public List<CollectedTrack> searchArtistSongs(String artistName, int limit, String country) {
+        if (artistName == null || artistName.isBlank()) return List.of();
+        String raw;
+        try {
+            raw = restClient.get()
+                    .uri(uriBuilder -> uriBuilder.path("/search")
+                            .queryParam("term", "{term}")
+                            .queryParam("media", "music")
+                            .queryParam("entity", "song")
+                            .queryParam("attribute", "artistTerm")
+                            .queryParam("limit", limit)
+                            .queryParam("country", country)
+                            .build(artistName))
+                    .retrieve()
+                    .body(String.class);
+        } catch (Exception e) {
+            log.warn("iTunes 가수 곡 검색 실패 (name={}): {}", artistName, e.getMessage());
+            return List.of();
+        }
+        return parseSongs(raw, "가수 곡 검색", artistName);
+    }
+
+    /**
      * 아티스트 카탈로그 조회 — 히트곡 외 수록곡까지 후보로 확보한다(§3.2).
      * 응답 첫 항목은 아티스트 정보(wrapperType=artist)이므로 곡만 걸러낸다.
      * (배치 경로 — 실패 시 빈 목록)
@@ -329,6 +356,10 @@ public class ItunesClient {
             log.warn("iTunes {} 조회 실패 (id={}): {}", what, ids, e.getMessage());
             return List.of();
         }
+        return parseSongs(raw, what, ids);
+    }
+
+    private List<CollectedTrack> parseSongs(String raw, String what, String key) {
         if (raw == null || raw.isBlank()) return List.of();
         try {
             ItunesResult result = objectMapper.readValue(raw, ItunesResult.class);
@@ -338,7 +369,7 @@ public class ItunesClient {
                     .map(ItunesSong::toCollected)
                     .toList();
         } catch (Exception e) {
-            log.warn("iTunes {} 파싱 실패 (id={}): {}", what, ids, e.getMessage());
+            log.warn("iTunes {} 파싱 실패 ({}): {}", what, key, e.getMessage());
             return List.of();
         }
     }
