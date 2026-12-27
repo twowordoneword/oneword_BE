@@ -112,6 +112,28 @@ class CatalogCollectServiceTest {
         verify(trackRepository).updateKorean(Set.of("아이유"), false);
     }
 
+    @Test
+    @DisplayName("미국 스토어의 표기를 함께 적고, 표기가 같거나 모르는 곡은 적지 않는다")
+    void savesEnglishNames() {
+        given(itunes.searchArtistSongs(anyString(), anyInt(), anyString())).willReturn(List.of(
+                us(1, "Through the Night"), track(2, 100, "Celebrity"), us(3, "Coin")));
+        given(itunes.lookupByIds(any(), anyString())).willReturn(List.of(
+                track(1, 100, "밤편지"), track(2, 100, "Celebrity")));
+        given(itunes.lookupArtistSongs(anyLong(), anyInt(), anyString())).willReturn(List.of(
+                track(8, 100, "수록곡"), track(9, 100, "Coin")));
+
+        service.collect(List.of(IU), 4);
+
+        assertThat(savedNames()).containsExactly("밤편지", "Celebrity", "Coin", "수록곡");
+        verify(trackRepository).updateEnglish("밤편지", "아이유", "Through the Night", "IU");
+        verify(trackRepository).updateEnglish("Coin", "아이유", "Coin", "IU");
+        verify(trackRepository, times(2)).updateEnglish(any(), any(), any(), any());
+    }
+
+    private CollectedTrack us(long id, String name) {
+        return new CollectedTrack(id, 100L, name, "IU", "Album", "art", "p", "K-Pop");
+    }
+
     private void found() {
         given(itunes.searchArtistSongs(any(), anyInt(), anyString())).willReturn(List.of(track(1, 100, "Song")));
         given(itunes.lookupByIds(any(), anyString())).willReturn(List.of(track(1, 100, "곡")));

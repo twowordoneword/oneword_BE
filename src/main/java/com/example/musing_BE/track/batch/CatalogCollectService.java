@@ -29,7 +29,7 @@ import java.util.stream.Collectors;
  * <pre>
  * 미국 스토어에서 가수의 곡 검색(많이 듣는 순) → 가수 번호가 같은 곡만
  *   → 같은 곡 번호를 한국 스토어에서 조회(한글 제목) → 없거나 모자라면 카탈로그로 채움
- *   → 노래가 아닌 것·겹치는 곡을 빼고 가수당 N곡 저장
+ *   → 노래가 아닌 것·겹치는 곡을 빼고 가수당 N곡 저장(감정값을 찾을 때 쓸 영어 표기도 함께)
  * </pre>
  *
  * <p>설문 수집({@link SurveyCollectService})은 이름으로 가수를 짐작하지만, 여기는 사람이 확인한
@@ -67,18 +67,20 @@ public class CatalogCollectService {
         List<String> failed = new ArrayList<>();
 
         for (Artist artist : artists) {
-            List<CollectedTrack> songs = songsOf(artist, perArtist);
-            if (songs.isEmpty()) {
+            List<Song> picked = songsOf(artist, perArtist);
+            if (picked.isEmpty()) {
                 failed.add(artist.name());
                 log.warn("곡을 받지 못한 가수(다시 모아야 함): {} ({})", artist.name(), artist.artistId());
                 continue;
             }
+            List<CollectedTrack> songs = picked.stream().map(Song::track).toList();
             TrackCollector.Counts counts = trackCollector.upsertAll(songs, TrackOrigin.SURVEY);
             inserted += counts.inserted();
             updated += counts.updated();
             // 전에 모은 곡까지 같은 표기의 가수를 한꺼번에 맞춘다
             trackRepository.updateKorean(
                     songs.stream().map(CollectedTrack::artist).collect(Collectors.toSet()), artist.korean());
+            picked.forEach(this::saveEnglish);
         }
 
         CatalogCollectResult result = new CatalogCollectResult(artists.size(), inserted, updated, failed,
@@ -88,7 +90,7 @@ public class CatalogCollectService {
     }
 
     /** 애플 응답을 받지 못했으면 빈 목록. 순위 없이 아무 곡이나 저장하느니 다음에 다시 모은다. */
-    private List<CollectedTrack> songsOf(Artist artist, int perArtist) {
+    private List<Song> songsOf(Artist artist, int perArtist) {
         List<CollectedTrack> ranked = retryIfEmpty(
                 () -> itunesClient.searchArtistSongs(artist.searchName(), SEARCH_FETCH, SEARCH_STORE)).stream()
                 .filter(t -> artist.artistId().equals(t.artistId()) && t.trackId() != null)
@@ -102,20 +104,21 @@ public class CatalogCollectService {
         if (byId.isEmpty()) return List.of();
 
         // 제목이 같은 곡은 먼저 나온 것만. 순서가 곧 우선순위다.
-        Map<String, CollectedTrack> picked = new LinkedHashMap<>();
-        add(picked, ranked.stream().map(t -> byId.get(t.trackId())).toList(), artist, perArtist);
+        Map<String, Song> picked = new LinkedHashMap<>();
+        add(picked, ranked.stream().map(t -> new Song(byId.get(t.trackId()), t)).toList(), artist, perArtist);
         if (byId.size() == ids.size() && picked.size() >= perArtist) return List.copyOf(picked.values());
 
         // 스토어마다 음반이 따로 등록돼 곡 번호가 다른 곡이 있다. 그런 곡은 제목으로 찾아 제 순위에 넣는다.
         Throttle.pause(requestDelayMs);
-        List<CollectedTrack> catalog = itunesClient.lookupArtistSongs(
-                artist.artistId(), CATALOG_FETCH, TITLE_STORE);
-        Map<String, CollectedTrack> byTitle = new LinkedHashMap<>();
+        List<Song> catalog = itunesClient.lookupArtistSongs(artist.artistId(), CATALOG_FETCH, TITLE_STORE).stream()
+                .map(t -> new Song(t, null))
+                .toList();
+        Map<String, Song> byTitle = new LinkedHashMap<>();
         add(byTitle, catalog, artist, CATALOG_FETCH);
 
         picked.clear();
         add(picked, ranked.stream()
-                .map(t -> byId.containsKey(t.trackId()) ? byId.get(t.trackId()) : byTitle.get(titleKey(t.name())))
+                .map(t -> new Song(byId.containsKey(t.trackId()) ? byId.get(t.trackId()) : trackOf(byTitle.get(titleKey(t.name()))), t))
                 .toList(), artist, perArtist);
         add(picked, catalog, artist, perArtist);
         return List.copyOf(picked.values());
@@ -131,14 +134,30 @@ public class CatalogCollectService {
         return result;
     }
 
-    private void add(Map<String, CollectedTrack> picked, List<CollectedTrack> songs, Artist artist, int max) {
-        for (CollectedTrack t : songs) {
+    private void add(Map<String, Song> picked, List<Song> songs, Artist artist, int max) {
+        for (Song song : songs) {
             if (picked.size() >= max) return;
+            CollectedTrack t = song.track();
             if (t != null && artist.artistId().equals(t.artistId()) && TrackFilter.isUsable(t)) {
-                picked.putIfAbsent(titleKey(t.name()), t);
+                picked.putIfAbsent(titleKey(t.name()), song);
             }
         }
     }
+
+    private static CollectedTrack trackOf(Song song) {
+        return song == null ? null : song.track();
+    }
+
+    /** 두 스토어의 표기가 같으면 다시 물어볼 이유가 없어 적지 않는다. */
+    private void saveEnglish(Song song) {
+        CollectedTrack t = song.track();
+        CollectedTrack us = song.us();
+        if (us == null || (us.name().equalsIgnoreCase(t.name()) && us.artist().equalsIgnoreCase(t.artist()))) return;
+        trackRepository.updateEnglish(t.name(), t.artist(), us.name(), us.artist());
+    }
+
+    /** 저장할 곡과, 같은 곡의 미국 스토어 표기(모르면 null). */
+    private record Song(CollectedTrack track, CollectedTrack us) {}
 
     /** "잔소리 (with 슬옹) [feat. 슬옹]"과 "잔소리"를 같은 곡으로 본다. */
     private String titleKey(String name) {

@@ -87,6 +87,7 @@ GET itunes.apple.com/lookup?id={artistId}&entity=song&limit=N
 | `origin` | `CHART` / `SURVEY` / `USER` |
 | `is_korean` | 가수 목록의 값. 모르는 가수는 아티스트명에 한글이 있는지로 짐작 (`KoreanArtistResolver`) |
 | `genre` | iTunes `primaryGenreName` |
+| `english_name`, `english_artist` | 미국 스토어의 표기. 가수 목록 수집만 채운다. 앱에는 내보내지 않는다 |
 | `valence` 등 | **아직 비어 있음** → 배치 ②가 채운다 |
 
 > ⚠️ iTunes 분당 약 20콜 제한 → 호출 사이 3초 대기. 아티스트 160명이면 8~10분.
@@ -125,7 +126,8 @@ GET api.freqblog.com/lookup?track={name}&artist={artist}&wait=0
 ```
 1차 조회 → 202 → FreqBlog이 뒤에서 분석 시작(약 15초)
 같은 배치에서 20초 뒤 2차 조회 → 값 수신 (아직이면 다음 배치에서)
-분석할 음원 없음 → 404 → 알려 준 날짜(보통 7일)까지 대기열에서 뺀다
+한글 제목으로 없음(404) → 미국 스토어의 표기로 한 번 더 (야생화 → Wild Flower / Park Hyo Shin)
+그래도 없음 → 알려 준 날짜(보통 7일)까지 대기열에서 뺀다
 ```
 
 > FreqBlog 문서 기준, 처음 보는 곡도 **할당량 1건**만 든다. 분석 중에 다시 묻는 호출과 404는 무료다.

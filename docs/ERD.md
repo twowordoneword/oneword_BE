@@ -58,6 +58,8 @@ erDiagram
         varchar  features_source
         datetime features_fetched_at
         datetime features_retry_after
+        varchar  english_name
+        varchar  english_artist
         datetime created_at
     }
     DIARY_TRACK {
@@ -115,6 +117,7 @@ erDiagram
 | `features_source` | VARCHAR(20) | NULL | 특성 출처 — `reccobeats` / `essentia` / `acousticbrainz` |
 | `features_fetched_at` | DATETIME | NULL | 특성 조회·분석 시각 |
 | `features_retry_after` | DATETIME | NULL | 분석할 음원이 없던 곡을 다시 물어볼 시각 |
+| `english_name` / `english_artist` | VARCHAR(255) | NULL | 미국 스토어의 표기. 한글 제목으로 감정값을 못 찾을 때 쓴다 |
 | `created_at` | DATETIME | DEFAULT now | 최초 저장 시각 |
 
 - **UNIQUE(isrc)** — ISRC가 있으면 이걸로 정확히 곡 식별·중복 방지(NULL은 다중 허용). **UNIQUE(name, artist)** — ISRC 없는 곡의 폴백 중복 방지.

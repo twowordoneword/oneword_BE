@@ -2,8 +2,8 @@ package com.example.musing_BE.track.batch;
 
 import com.example.musing_BE.common.util.Throttle;
 import com.example.musing_BE.track.client.FreqBlogClient;
-import com.example.musing_BE.recommendation.dto.CandidateTrack;
 import com.example.musing_BE.track.dto.FeatureFillResult;
+import com.example.musing_BE.track.dto.FeatureTarget;
 import com.example.musing_BE.track.repository.TrackRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -56,11 +56,11 @@ public class FeatureFillService {
             return new FeatureFillResult(0, 0, 0, 0, false, 0);
         }
 
-        List<CandidateTrack> targets = trackRepository.findFeaturePending(
+        List<FeatureTarget> targets = trackRepository.findFeaturePending(
                 LocalDateTime.now(), Limit.of(Math.max(maxPerRun, 1)));
         Tally tally = new Tally();
         boolean stoppedByQuota = false;
-        List<CandidateTrack> pending = List.of();
+        List<FeatureTarget> pending = List.of();
         try {
             pending = askAll(targets, tally);
             if (!pending.isEmpty()) {
@@ -80,10 +80,10 @@ public class FeatureFillService {
     }
 
     /** 차례로 물어보고, 아직 분석 중인 곡을 돌려준다. */
-    private List<CandidateTrack> askAll(List<CandidateTrack> tracks, Tally tally) {
-        List<CandidateTrack> pending = new ArrayList<>();
-        for (CandidateTrack t : tracks) {
-            FreqBlogClient.Result r = freqBlogClient.lookup(t.name(), t.artist());
+    private List<FeatureTarget> askAll(List<FeatureTarget> tracks, Tally tally) {
+        List<FeatureTarget> pending = new ArrayList<>();
+        for (FeatureTarget t : tracks) {
+            FreqBlogClient.Result r = ask(t);
             switch (r.status()) {
                 case FOUND -> {
                     var f = r.features();
@@ -100,6 +100,14 @@ public class FeatureFillService {
             Throttle.pause(requestDelayMs);
         }
         return pending;
+    }
+
+    /** 한글 제목으로 없으면 미국 스토어의 표기로 한 번 더 묻는다. 없다는 답은 할당량에서 빠지지 않는다. */
+    private FreqBlogClient.Result ask(FeatureTarget t) {
+        FreqBlogClient.Result r = freqBlogClient.lookup(t.name(), t.artist());
+        if (r.status() != FreqBlogClient.Status.UNAVAILABLE || !t.hasEnglish()) return r;
+        Throttle.pause(requestDelayMs);
+        return freqBlogClient.lookup(t.englishName(), t.englishArtist());
     }
 
     private static final class Tally {

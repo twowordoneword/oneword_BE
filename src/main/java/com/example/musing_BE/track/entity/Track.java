@@ -65,6 +65,13 @@ public class Track {
     @Column(name = "features_retry_after")
     private LocalDateTime featuresRetryAfter;
 
+    /** 미국 스토어의 표기. 한글 제목으로 감정값을 못 찾을 때만 쓴다. */
+    @Column(name = "english_name")
+    private String englishName;
+
+    @Column(name = "english_artist")
+    private String englishArtist;
+
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 
