@@ -1,11 +1,11 @@
 package com.example.musing_BE.track.batch;
 
-import com.example.musing_BE.recommendation.dto.CandidateTrack;
 import com.example.musing_BE.track.client.FreqBlogClient;
 import com.example.musing_BE.track.client.FreqBlogClient.Result;
 import com.example.musing_BE.track.client.FreqBlogClient.Status;
 import com.example.musing_BE.track.client.dto.FreqBlogFeatures;
 import com.example.musing_BE.track.dto.FeatureFillResult;
+import com.example.musing_BE.track.dto.FeatureTarget;
 import com.example.musing_BE.track.repository.TrackRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -47,8 +47,8 @@ class FeatureFillServiceTest {
         given(freqBlogClient.isConfigured()).willReturn(true);
     }
 
-    private CandidateTrack track(long id) {
-        return new CandidateTrack(id, "곡" + id, "가수", null, null, "p", null, null, null, null, true);
+    private FeatureTarget track(long id) {
+        return new FeatureTarget(id, "곡" + id, "가수", null, null);
     }
 
     @Test
@@ -77,6 +77,50 @@ class FeatureFillServiceTest {
         assertThat(r.unavailable()).isEqualTo(1);
         verify(featureWriter).postpone(1L, 7);
         verify(featureWriter, never()).postpone(eq(2L), any(Integer.class));
+    }
+
+    private static final Result NONE = new Result(Status.UNAVAILABLE, null, 7);
+
+    private void givenTrackWithEnglish() {
+        given(trackRepository.findFeaturePending(any(), any())).willReturn(
+                List.of(new FeatureTarget(1L, "야생화", "박효신", "Wild Flower", "Park Hyo Shin")));
+    }
+
+    @Test
+    @DisplayName("한글 제목으로 없으면 영어 표기로 다시 물어 채운다")
+    void fallsBackToEnglish() {
+        givenTrackWithEnglish();
+        given(freqBlogClient.lookup("야생화", "박효신")).willReturn(NONE);
+        given(freqBlogClient.lookup("Wild Flower", "Park Hyo Shin")).willReturn(PENDING, FOUND);
+
+        FeatureFillResult r = service.fill();
+
+        assertThat(r.filled()).isEqualTo(1);
+        verify(featureWriter, never()).postpone(any(), any(Integer.class));
+    }
+
+    @Test
+    @DisplayName("한글 제목으로 찾으면 영어로는 묻지 않는다")
+    void skipsEnglishWhenFound() {
+        givenTrackWithEnglish();
+        given(freqBlogClient.lookup("야생화", "박효신")).willReturn(FOUND);
+
+        assertThat(service.fill().filled()).isEqualTo(1);
+        verify(freqBlogClient, never()).lookup(eq("Wild Flower"), anyString());
+    }
+
+    @Test
+    @DisplayName("두 표기 모두 없으면 미루고, 영어 조회가 통신 오류면 미루지 않는다")
+    void postponesOnlyWhenBothMissing() {
+        givenTrackWithEnglish();
+        given(freqBlogClient.lookup("야생화", "박효신")).willReturn(NONE);
+        given(freqBlogClient.lookup("Wild Flower", "Park Hyo Shin"))
+                .willReturn(new Result(Status.FAILED, null, 0), NONE);
+
+        assertThat(service.fill().unavailable()).isZero();
+        verify(featureWriter, never()).postpone(any(), any(Integer.class));
+        assertThat(service.fill().unavailable()).isEqualTo(1);
+        verify(featureWriter).postpone(1L, 7);
     }
 
     @Test

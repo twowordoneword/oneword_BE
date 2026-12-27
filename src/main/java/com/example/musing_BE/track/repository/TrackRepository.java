@@ -1,6 +1,7 @@
 package com.example.musing_BE.track.repository;
 
 import com.example.musing_BE.recommendation.dto.CandidateTrack;
+import com.example.musing_BE.track.dto.FeatureTarget;
 import com.example.musing_BE.track.entity.Track;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -48,15 +49,14 @@ public interface TrackRepository extends JpaRepository<Track, Long> {
      * 차트·설문·사용자 곡을 구분하지 않는다. 무료 할당량 보호를 위해 건수를 제한해 가져온다.
      */
     @Query("""
-            select new com.example.musing_BE.recommendation.dto.CandidateTrack(
-                t.id, t.name, t.artist, t.album, t.artworkUrl, t.previewUrl,
-                t.valence, t.energy, t.acousticness, t.genre, t.isKorean)
+            select new com.example.musing_BE.track.dto.FeatureTarget(
+                t.id, t.name, t.artist, t.englishName, t.englishArtist)
             from Track t
             where t.valence is null and t.previewUrl is not null
               and (t.featuresRetryAfter is null or t.featuresRetryAfter <= :now)
             order by t.id asc
             """)
-    List<CandidateTrack> findFeaturePending(@Param("now") LocalDateTime now, Limit limit);
+    List<FeatureTarget> findFeaturePending(@Param("now") LocalDateTime now, Limit limit);
 
     /**
      * 수집 배치가 알아낸 이 가수의 한국 가수 여부. 모르면 빈 목록.
@@ -78,6 +78,20 @@ public interface TrackRepository extends JpaRepository<Track, Long> {
             where t.artist in :artists and (t.isKorean is null or t.isKorean <> :korean)
             """)
     int updateKorean(@Param("artists") Collection<String> artists, @Param("korean") boolean korean);
+
+    /**
+     * 미국 스토어의 표기를 처음 알게 된 곡에 적는다.
+     * 한글 제목으로 못 찾아 미뤄 둔 곡은 바로 다시 물어볼 수 있게 대기열로 돌려놓는다.
+     */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update Track t set t.englishName = :englishName, t.englishArtist = :englishArtist,
+                               t.featuresRetryAfter = null
+            where t.name = :name and t.artist = :artist and t.englishName is null
+            """)
+    int updateEnglish(@Param("name") String name, @Param("artist") String artist,
+                      @Param("englishName") String englishName, @Param("englishArtist") String englishArtist);
 
     /**
      * 최근 N일 안에 이 사용자에게 추천된 곡 ID (§5.2).

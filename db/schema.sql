@@ -56,6 +56,8 @@ CREATE TABLE IF NOT EXISTS tracks (
     features_source      VARCHAR(20) NULL,  -- reccobeats | acousticbrainz
     features_fetched_at  DATETIME    NULL,
     features_retry_after DATETIME    NULL,  -- 분석할 음원이 없던 곡을 다시 물어볼 시각
+    english_name         VARCHAR(255) NULL, -- 미국 스토어의 제목(감정값 재조회용)
+    english_artist       VARCHAR(255) NULL, -- 미국 스토어의 가수 이름
     created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     UNIQUE KEY uq_tracks_isrc (isrc),            -- NULL 다중 허용, 실제 ISRC는 중복 불가

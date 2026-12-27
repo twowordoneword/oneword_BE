@@ -1,7 +1,7 @@
 package com.example.musing_BE.track.repository;
 
-import com.example.musing_BE.recommendation.dto.CandidateTrack;
 import com.example.musing_BE.track.domain.TrackOrigin;
+import com.example.musing_BE.track.dto.FeatureTarget;
 import com.example.musing_BE.track.entity.Track;
 import com.example.musing_BE.track.service.KoreanArtistResolver;
 import org.junit.jupiter.api.DisplayName;
@@ -33,7 +33,7 @@ class TrackRepositoryIntegrationTest {
     }
 
     private List<Long> pendingIds(LocalDateTime now) {
-        return tracks.findFeaturePending(now, Limit.of(10_000)).stream().map(CandidateTrack::id).toList();
+        return tracks.findFeaturePending(now, Limit.of(10_000)).stream().map(FeatureTarget::id).toList();
     }
 
     @Test
@@ -47,6 +47,25 @@ class TrackRepositoryIntegrationTest {
 
         assertThat(pendingIds(now)).contains(ready.getId()).doesNotContain(waiting.getId());
         assertThat(pendingIds(now.plusDays(8))).contains(ready.getId(), waiting.getId());
+    }
+
+    @Test
+    @DisplayName("영어 표기를 처음 알게 되면 미뤄 둔 곡도 바로 다시 묻고, 두 번째부터는 그대로 둔다")
+    void englishNameRequeuesOnce() {
+        Track t = save("야생화", "박효신", TrackOrigin.SURVEY, true);
+        LocalDateTime now = LocalDateTime.now();
+        t.postponeFeatures(now.plusDays(7));
+        tracks.saveAndFlush(t);
+
+        assertThat(tracks.updateEnglish(t.getName(), t.getArtist(), "Wild Flower", "Park Hyo Shin")).isEqualTo(1);
+        assertThat(pendingIds(now)).contains(t.getId());
+
+        Track again = tracks.findById(t.getId()).orElseThrow();
+        assertThat(again.getEnglishName()).isEqualTo("Wild Flower");
+        again.postponeFeatures(now.plusDays(7));
+        tracks.saveAndFlush(again);
+        assertThat(tracks.updateEnglish(t.getName(), t.getArtist(), "Wild Flower", "Park Hyo Shin")).isZero();
+        assertThat(pendingIds(now)).doesNotContain(t.getId());
     }
 
     @Test
