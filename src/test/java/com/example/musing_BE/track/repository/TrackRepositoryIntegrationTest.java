@@ -50,6 +50,18 @@ class TrackRepositoryIntegrationTest {
     }
 
     @Test
+    @DisplayName("해외 곡이 먼저 나오고, 같은 차례 안에서는 먼저 들어온 곡부터 나온다")
+    void foreignTracksComeFirst() {
+        Long korean = save("a", "x", TrackOrigin.SURVEY, true).getId();
+        Long unknown = save("b", "y", TrackOrigin.SURVEY, null).getId();
+        Long foreign1 = save("c", "z", TrackOrigin.SURVEY, false).getId();
+        Long foreign2 = save("d", "z", TrackOrigin.SURVEY, false).getId();
+
+        assertThat(pendingIds(LocalDateTime.now()))
+                .containsSubsequence(foreign1, foreign2, korean, unknown);
+    }
+
+    @Test
     @DisplayName("영어 표기를 처음 알게 되면 미뤄 둔 곡도 바로 다시 묻고, 두 번째부터는 그대로 둔다")
     void englishNameRequeuesOnce() {
         Track t = save("야생화", "박효신", TrackOrigin.SURVEY, true);
