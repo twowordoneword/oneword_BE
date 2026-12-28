@@ -39,6 +39,11 @@ app:
     # 비어 있으면 해당 제공자 로그인은 500으로 거부된다(조용히 통과시키지 않는다).
     google-client-id: ${GOOGLE_CLIENT_ID:}
     apple-client-id: ${APPLE_CLIENT_ID:}
+    # 탈퇴할 때 애플 연결을 끊는 데 쓴다. 비어 있으면 계정만 지우고 경고를 남긴다.
+    apple-revoke:
+      team-id: ${APPLE_TEAM_ID:}
+      key-id: ${APPLE_KEY_ID:}
+      private-key: ${APPLE_PRIVATE_KEY:}
     kakao-client-id: ${KAKAO_CLIENT_ID:}
     naver-client-id: ${NAVER_CLIENT_ID:}
     naver-client-secret: ${NAVER_CLIENT_SECRET:}

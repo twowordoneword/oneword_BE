@@ -16,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 @RequiredArgsConstructor
@@ -29,6 +30,8 @@ public class AuthService {
     private final DiaryRepository diaryRepository;
     private final DiaryTrackRepository diaryTrackRepository;
     private final DailyRecommendationRepository dailyRecommendationRepository;
+    private final AppleTokenRevoker appleTokenRevoker;
+    private final TransactionTemplate transactionTemplate;
 
     /**
      * 메서드 전체를 트랜잭션으로 묶지 않는다. 소셜 검증은 외부 네트워크 호출이라 응답이 늦어질 수
@@ -82,14 +85,24 @@ public class AuthService {
         refreshTokenStore.revoke(userId, refreshToken);
     }
 
-    @Transactional
-    public void withdraw() {
+    /**
+     * 애플 연결을 끊는 것은 외부 호출이라 {@link #login}과 같은 이유로 트랜잭션 밖에서 한다.
+     * 실패해도 계정은 지운다.
+     */
+    public void withdraw(WithdrawRequest request) {
         Long userId = currentUserProvider.getCurrentUserId();
-        refreshTokenStore.revokeAll(userId);
-        diaryTrackRepository.deleteByDiaryUserId(userId);
-        diaryRepository.deleteByUserId(userId);
-        dailyRecommendationRepository.deleteByUserId(userId);
-        userRepository.deleteById(userId);
+        userRepository.findById(userId)
+                .filter(user -> SocialProvider.APPLE.code().equals(user.getProvider()))
+                .ifPresent(user -> appleTokenRevoker.revoke(
+                        request == null ? null : request.appleAuthorizationCode(), user.getProviderId()));
+
+        transactionTemplate.executeWithoutResult(status -> {
+            refreshTokenStore.revokeAll(userId);
+            diaryTrackRepository.deleteByDiaryUserId(userId);
+            diaryRepository.deleteByUserId(userId);
+            dailyRecommendationRepository.deleteByUserId(userId);
+            userRepository.deleteById(userId);
+        });
     }
 
     /**

@@ -3,6 +3,7 @@ package com.example.musing_BE.auth.controller;
 import com.example.musing_BE.auth.domain.SocialLoginCommand;
 import com.example.musing_BE.auth.domain.SocialUserInfo;
 import com.example.musing_BE.auth.repository.RefreshTokenRepository;
+import com.example.musing_BE.auth.service.AppleTokenRevoker;
 import com.example.musing_BE.auth.service.RefreshTokenHasher;
 import com.example.musing_BE.auth.service.RefreshTokenStore;
 import com.example.musing_BE.auth.service.SocialTokenVerifier;
@@ -35,6 +36,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
@@ -72,6 +75,8 @@ class AuthIntegrationTest {
     RefreshTokenHasher refreshTokenHasher;
     @MockitoBean
     SocialTokenVerifier socialTokenVerifier;
+    @MockitoBean
+    AppleTokenRevoker appleTokenRevoker;
 
     @BeforeEach
     void setUp() {
@@ -257,6 +262,26 @@ class AuthIntegrationTest {
         assertThat(diaryTrackRepository.countByDiaryUserId(tokens.userId())).isZero();
         assertThat(refreshTokenRepository.countByUserId(tokens.userId())).isZero();
         assertThat(dailyRecommendationRepository.findByUserIdAndRecDate(tokens.userId(), diaryDate)).isEmpty();
+        verifyNoInteractions(appleTokenRevoker);
+    }
+
+    @Test
+    @DisplayName("애플로 가입한 사람이 탈퇴하면 연결을 끊고, 끊지 못해도 계정은 지운다")
+    void withdrawRevokesApple() throws Exception {
+        String suffix = "apple-withdraw-" + System.nanoTime();
+        LoginTokens tokens = login(suffix, null, "apple");
+        given(appleTokenRevoker.revoke(any(), any())).willReturn(false);
+
+        mvc.perform(delete("/api/v1/auth/withdraw")
+                        .header("Authorization", bearer(tokens.accessToken()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"appleAuthorizationCode":"code-1"}
+                                """))
+                .andExpect(status().isNoContent());
+
+        verify(appleTokenRevoker).revoke("code-1", suffix);
+        assertThat(userRepository.findById(tokens.userId())).isEmpty();
     }
 
     @Test

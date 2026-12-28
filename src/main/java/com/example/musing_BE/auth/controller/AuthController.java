@@ -36,9 +36,10 @@ public class AuthController {
         authService.logout(request);
     }
 
+    /** 애플로 가입한 사람은 바디에 새 인가 코드를 준다. 없어도 계정은 지운다. */
     @DeleteMapping("/withdraw")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void withdraw() {
-        authService.withdraw();
+    public void withdraw(@RequestBody(required = false) WithdrawRequest request) {
+        authService.withdraw(request);
     }
 }

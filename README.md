@@ -132,6 +132,7 @@ openssl rand -base64 48
 | `APP_JWT_SECRET` | 자체 JWT 서명 키. **32바이트 이상**, 절대 커밋 금지 |
 | `APP_ACCESS_TOKEN_SECONDS` | 액세스 토큰 수명(초) |
 | `APP_REFRESH_TOKEN_SECONDS` | 리프레시 토큰 수명(초) |
+| `APPLE_TEAM_ID` / `APPLE_KEY_ID` / `APPLE_PRIVATE_KEY` | 애플로 가입한 사람이 탈퇴할 때 애플 연결을 끊는 키. 비우면 계정만 지운다 |
 | `GOOGLE_CLIENT_ID` / `APPLE_CLIENT_ID` / `KAKAO_CLIENT_ID` | id_token의 `aud` 검증값. **콤마로 여러 개 등록 가능** |
 | `NAVER_CLIENT_ID` / `NAVER_CLIENT_SECRET` | 네이버 인가 코드 교환용 |
 
