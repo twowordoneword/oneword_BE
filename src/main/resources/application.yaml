@@ -70,6 +70,8 @@ musing:
   freqblog:
     # 키는 커밋 금지 — 환경변수로만 주입.  FREQBLOG_API_KEY=sk_live_... ./gradlew bootRun
     api-key: ${FREQBLOG_API_KEY:}
+    enabled: ${FREQBLOG_AUTO_ENABLED:false}   # 매일 자동 실행 스위치. 운영 서버 한 대에서만 켠다(수동 트리거는 항상 가능)
+    cron: "0 30 3 * * *"      # 매일 03:30 (Asia/Seoul)
     max-per-run: 200          # 실행당 조회 상한(무료 월 1,000건 보호)
     request-delay-ms: 200     # 동시 6건 제한이 있어 순차 호출
   recommendation:

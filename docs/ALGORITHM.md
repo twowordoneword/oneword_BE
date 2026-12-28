@@ -136,6 +136,12 @@ GET api.freqblog.com/lookup?track={name}&artist={artist}&wait=0
 
 `429`(할당량·동시성 초과)를 만나면 즉시 중단하고 다음 실행에서 이어간다.
 
+### 2.4 자동 실행
+
+`FREQBLOG_AUTO_ENABLED=true`인 서버는 **매일 새벽 3시 30분**에 이 배치를 돌린다(`FeatureFillScheduler`).
+할당량을 다 쓴 날부터는 첫 `429`에서 멈추고, 다음 달에 할당량이 차면 남은 곡부터 이어진다.
+같은 키를 쓰는 서버가 둘이면 할당량을 나눠 쓰므로 운영 서버에서만 켠다.
+
 ---
 
 ## 3. 추천 — `POST /api/v1/recommendations/{date}` (받기) · `/{date}/reroll` (다시 뽑기)
@@ -304,6 +310,8 @@ musing:
     request-delay-ms: 3000    # iTunes 분당 20콜 대응
   freqblog:
     api-key: ${FREQBLOG_API_KEY:}   # 커밋 금지
+    enabled: ${FREQBLOG_AUTO_ENABLED:false}  # 매일 자동 실행 스위치(수동 트리거는 항상 가능)
+    cron: "0 30 3 * * *"
     max-per-run: 200          # 무료 월 1,000건 보호
   recommendation:
     calibrate: true           # 좌표 보정 on/off
@@ -337,7 +345,7 @@ musing:
 | 차트 수집 | `AppleChartClient`, `ChartCollectService`, `ChartCollectScheduler` | `track/client`, `track/batch` |
 | 설문 수집 | `SurveyEntry`, `SurveyCollectService` | `track/domain`, `track/batch` |
 | 후보 필터 | `TrackFilter`, `KoreanText` | `track/domain` |
-| 감정값 조회 | `FreqBlogClient`, `FeatureFillService` | `track/client`, `track/batch` |
+| 감정값 조회 | `FreqBlogClient`, `FeatureFillService`, `FeatureFillScheduler` | `track/client`, `track/batch` |
 | 저장 (배치) | `TrackCollector` → `TrackUpsertService`, `TrackFeatureWriter` | `track/batch` |
 | 저장 (일기 유입) | `TrackResolver` | `track/service` |
 | 배치 트리거 | `AdminBatchController` | `track/controller` |

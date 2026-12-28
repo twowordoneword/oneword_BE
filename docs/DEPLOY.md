@@ -149,6 +149,9 @@ echo "SELECT COUNT(*) FROM tracks WHERE origin IN ('CHART', 'SURVEY');" | docker
 ```
 이미 있는 곡은 빈 값만 채우므로 여러 번 실행해도 된다. `tracks-seed.sql`은 커밋하지 않는다.
 
+감정값이 아직 없는 곡도 함께 옮겨진다. 서버 `.env`에 `FREQBLOG_API_KEY`와 `FREQBLOG_AUTO_ENABLED=true`가 있으면
+매일 새벽 3시 30분에 최대 200곡씩 채운다. 잘 돌았는지는 앱 로그에서 `감정값 배치 완료`를 찾는다.
+
 ### 수동 롤백
 ```bash
 cd ~/musing
