@@ -71,6 +71,13 @@ server {
         try_files /privacy.html =404;
     }
 
+    # 앱스토어에 적는 지원 페이지. 연락처가 보여야 한다.
+    location = /support {
+        root /usr/share/nginx/html;
+        charset utf-8;
+        try_files /support.html =404;
+    }
+
     location /api/ {
         limit_req zone=api burst=20 nodelay;
         proxy_pass http://musing_app;
