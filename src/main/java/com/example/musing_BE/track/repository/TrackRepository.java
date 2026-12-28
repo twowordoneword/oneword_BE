@@ -47,6 +47,9 @@ public interface TrackRepository extends JpaRepository<Track, Long> {
     /**
      * 감정값 배치 대상 (§4) — <b>감정값이 없고 미리듣기가 있는 곡</b>.
      * 차트·설문·사용자 곡을 구분하지 않는다. 무료 할당량 보호를 위해 건수를 제한해 가져온다.
+     *
+     * <p>해외 곡이 먼저다. seed가 해외 가수면 해외 곡만 후보가 되는데, 채워진 해외 곡이 적어
+     * 같은 곡만 추천되기 때문이다. 한국 가수인지 모르는 곡은 한국 곡과 같은 차례에 둔다.
      */
     @Query("""
             select new com.example.musing_BE.track.dto.FeatureTarget(
@@ -54,7 +57,7 @@ public interface TrackRepository extends JpaRepository<Track, Long> {
             from Track t
             where t.valence is null and t.previewUrl is not null
               and (t.featuresRetryAfter is null or t.featuresRetryAfter <= :now)
-            order by t.id asc
+            order by case when t.isKorean = false then 0 else 1 end, t.id asc
             """)
     List<FeatureTarget> findFeaturePending(@Param("now") LocalDateTime now, Limit limit);
 
