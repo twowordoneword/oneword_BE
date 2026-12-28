@@ -64,6 +64,13 @@ server {
         proxy_pass http://musing_app;
     }
 
+    # 앱스토어에 적는 개인정보처리방침. 앱 안의 방침과 글이 같아야 한다.
+    location = /privacy {
+        root /usr/share/nginx/html;
+        charset utf-8;
+        try_files /privacy.html =404;
+    }
+
     location /api/ {
         limit_req zone=api burst=20 nodelay;
         proxy_pass http://musing_app;
