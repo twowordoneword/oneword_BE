@@ -104,12 +104,14 @@ GET itunes.apple.com/lookup?id={artistId}&entity=song&limit=N
 SELECT * FROM tracks
  WHERE valence IS NULL AND preview_url IS NOT NULL
    AND (features_retry_after IS NULL OR features_retry_after <= NOW())
- ORDER BY CASE WHEN is_korean = FALSE THEN 0 ELSE 1 END, id
+ ORDER BY CASE WHEN origin = 'USER' OR (일기에 나의 음악으로 담긴 곡) THEN 0 ELSE 1 END,
+          CASE WHEN is_korean = FALSE THEN 0 ELSE 1 END, id
  LIMIT 200
 ```
 
-**출처를 구분하지 않는다.** 차트든 설문이든 사용자가 붙인 곡이든 똑같이 처리된다.
-**해외 곡이 먼저다.** seed가 해외 가수면 해외 곡만 후보가 되는데, 채워진 해외 곡이 적으면 같은 곡만 추천되기 때문이다.
+**대상은 출처를 구분하지 않는다.** 차트든 설문이든 사용자가 붙인 곡이든 같은 방법으로 채운다. 순서만 다르다.
+**사용자가 고른 곡이 가장 먼저다.** 늦게 들어온 곡이라 번호순으로는 늘 맨 뒤로 밀리기 때문이다.
+**그다음은 해외 곡이다.** seed가 해외 가수면 해외 곡만 후보가 되는데, 채워진 해외 곡이 적으면 같은 곡만 추천되기 때문이다.
 `LIMIT`은 무료 할당량(월 1,000건)을 넘지 않기 위한 실행당 상한이다.
 
 ### 2.2 조회
