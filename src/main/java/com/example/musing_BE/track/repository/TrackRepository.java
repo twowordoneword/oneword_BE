@@ -10,7 +10,6 @@ import org.springframework.data.domain.Limit;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
@@ -95,17 +94,4 @@ public interface TrackRepository extends JpaRepository<Track, Long> {
             """)
     int updateEnglish(@Param("name") String name, @Param("artist") String artist,
                       @Param("englishName") String englishName, @Param("englishArtist") String englishArtist);
-
-    /**
-     * 최근 N일 안에 이 사용자에게 추천된 곡 ID (§5.2).
-     * 판정 기준은 일기에 저장된 추천곡(role=RECOMMENDED)이다.
-     */
-    @Query("""
-            select dt.track.id from DiaryTrack dt
-            where dt.diary.user.id = :userId
-              and dt.role = com.example.musing_BE.diary.domain.TrackRole.RECOMMENDED
-              and dt.diary.diaryDate >= :since
-            """)
-    List<Long> findRecentlyRecommendedTrackIds(@Param("userId") Long userId,
-                                               @Param("since") LocalDate since);
 }

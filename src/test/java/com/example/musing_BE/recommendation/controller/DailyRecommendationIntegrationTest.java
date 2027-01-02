@@ -16,12 +16,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -50,6 +53,7 @@ class DailyRecommendationIntegrationTest {
             """;
 
     @Autowired MockMvc mvc;
+    @Autowired JdbcTemplate jdbc;
     @Autowired UserRepository userRepository;
     @Autowired TrackRepository trackRepository;
     @Autowired AppJwtService appJwtService;
@@ -176,6 +180,73 @@ class DailyRecommendationIntegrationTest {
         postJson("/api/v1/recommendations/{date}/reroll", CALM_WIND)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("REROLL_LIMIT_EXCEEDED"));
+    }
+
+    @Test
+    @DisplayName("지우고 같은 기분·날씨로 다시 받으면 그날 받은 적 없는 곡이 나온다")
+    void deletedTrackDoesNotComeBack() throws Exception {
+        Set<Object> received = new HashSet<>();
+        String issued = issueCalm();
+        received.add(JsonPath.read(issued, "$.data.picks[0].todayTrack.name"));
+        // 다시 뽑기에서 고르지 않은 곡도 받은 곡이다
+        String rerolled = postJson("/api/v1/recommendations/{date}/reroll", CALM_WIND)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        received.add(JsonPath.read(rerolled, "$.data.picks[1].todayTrack.name"));
+
+        for (int i = 0; i < 2; i++) {
+            saveFirstAndDelete();
+            received.add(JsonPath.read(issueCalm(), "$.data.picks[0].todayTrack.name"));
+        }
+
+        assertThat(received).hasSize(4);
+    }
+
+    @Test
+    @DisplayName("받은 곡은 14일이 지나면 다음에 받을 때 지운다")
+    void oldReceivedTracksAreForgotten() throws Exception {
+        List<Long> ids = trackRepository.findAll().stream().map(Track::getId).limit(2).toList();
+        String insert = "INSERT INTO received_tracks (user_id, track_id, rec_date) VALUES (?, ?, ?)";
+        jdbc.update(insert, userId, ids.get(0), today.minusDays(15));
+        jdbc.update(insert, userId, ids.get(1), today.minusDays(14));
+
+        issueCalm();
+
+        assertThat(jdbc.queryForObject("SELECT MIN(rec_date) FROM received_tracks WHERE user_id = ?",
+                LocalDate.class, userId)).isEqualTo(today.minusDays(14));
+    }
+
+    @Test
+    @DisplayName("취향은 보내도 되고 안 보내도 되며, 모르는 장르는 무시한다")
+    void tasteIsOptional() throws Exception {
+        postJson("/api/v1/recommendations/{date}", """
+                {"mood":"평온","weather":"바람","taste":{"genres":["인디","없는 장르"],"artists":["후보 가수"]}}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.picks.length()").value(1));
+    }
+
+    @Test
+    @DisplayName("취향 목록이 너무 길면 400")
+    void tasteIsBounded() throws Exception {
+        String artists = "\"가수\",".repeat(101).replaceAll(",$", "");
+        postJson("/api/v1/recommendations/{date}", """
+                {"mood":"평온","weather":"바람","taste":{"artists":[%s]}}
+                """.formatted(artists))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"));
+    }
+
+    private String issueCalm() throws Exception {
+        return postJson("/api/v1/recommendations/{date}", CALM_WIND)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    private void saveFirstAndDelete() throws Exception {
+        postJson("/api/v1/diaries", """
+                {"date":"%s","pick":"FIRST"}
+                """.formatted(today)).andExpect(status().isCreated());
+        mvc.perform(delete("/api/v1/diaries/{date}", today).header("Authorization", token))
+                .andExpect(status().isNoContent());
     }
 
     @Test

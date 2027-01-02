@@ -44,4 +44,20 @@ public class ScoringWeights {
     /** 최근 추천 곡 제외 기간(일) */
     @Value("${musing.recommendation.exclude-recent-days:14}")
     private int excludeRecentDays;
+
+    /** 취향 곡에서 고르는 비율(%). 나머지는 기분만 보고 고른다. 0이면 취향을 쓰지 않는다 */
+    @Value("${musing.recommendation.taste-percent:40}")
+    private int tastePercent;
+
+    /** 취향 곡을 찾을 범위 — 기분에 가까운 순으로 몇 곡까지 */
+    @Value("${musing.recommendation.taste-reach:120}")
+    private int tasteReach;
+
+    /** 좋아하는 가수의 곡을 몇 곡까지 후보에 둘지 */
+    @Value("${musing.recommendation.taste-artist-slots:5}")
+    private int tasteArtistSlots;
+
+    /** 좋아하는 장르의 곡을 몇 곡까지 후보에 둘지 */
+    @Value("${musing.recommendation.taste-genre-slots:10}")
+    private int tasteGenreSlots;
 }

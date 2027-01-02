@@ -99,7 +99,12 @@ musing:
     match-seed-language: true   # seed가 한국 곡이면 한국 곡만, 해외 곡이면 해외 곡만 후보로
     bonus-korean: 0.03          # 한국 곡 우대(동점 처리용). 0.12는 감정 매칭을 압도해 낮춤
     top-k: 30                   # 상위 30곡 중 고정 시드로 선택(다양성)
-    exclude-recent-days: 14     # 최근 추천 곡 제외 기간
+    exclude-recent-days: 14     # 최근에 받은 곡 제외 기간(일기를 지웠어도)
+    # --- 취향(좋아하는 장르·가수) — 기분에 맞는 곡 안에서만 섞는다 ---
+    taste-percent: 40           # 열 번 중 네 번까지 취향 곡에서. 맞는 곡이 적으면 줄어든다
+    taste-reach: 120            # 기분에 가까운 120곡 안에서만 찾는다
+    taste-artist-slots: 5       # 가수 곡은 5곡까지
+    taste-genre-slots: 10       # 장르 곡은 10곡까지
   admin:
     # 배치 수동 트리거용 공유 토큰. 비어 있으면 트리거가 항상 401.
     token: ${ADMIN_TOKEN:}

@@ -1,7 +1,7 @@
 -- 운영 DB 스키마 드리프트 점검 (#23)
 --
 -- Flyway baseline으로 넘어온 DB는 V1이 실행된 적이 없어 제약이 빠져 있을 수 있다.
--- 마이그레이션(V1~V8)이 정의한 인덱스·외래키가 실제로 있는지 대조한다.
+-- 마이그레이션(V1~V9)이 정의한 인덱스·외래키가 실제로 있는지 대조한다.
 --
 --   실행 방법은 docs/DEPLOY.md "운영 DB 스키마 드리프트 점검" 참고
 --
@@ -29,6 +29,8 @@ WITH expected AS (
     UNION ALL SELECT 'diary_tracks',   'idx_diary_tracks_track',      'track_id',             0
     UNION ALL SELECT 'daily_recommendations', 'PRIMARY',                'id',                   1
     UNION ALL SELECT 'daily_recommendations', 'uq_daily_rec_user_date', 'user_id,rec_date',     1
+    UNION ALL SELECT 'received_tracks', 'PRIMARY',                      'user_id,track_id',     1
+    UNION ALL SELECT 'received_tracks', 'idx_received_tracks_track',    'track_id',             0
 ),
 actual AS (
     SELECT table_name AS tbl,
@@ -93,6 +95,8 @@ FROM (
     UNION ALL SELECT 'daily_recommendations', 'fk_daily_rec_first_seed',  'tracks', 'SET NULL'
     UNION ALL SELECT 'daily_recommendations', 'fk_daily_rec_second',      'tracks', 'SET NULL'
     UNION ALL SELECT 'daily_recommendations', 'fk_daily_rec_second_seed', 'tracks', 'SET NULL'
+    UNION ALL SELECT 'received_tracks', 'fk_received_tracks_user',  'users',  'CASCADE'
+    UNION ALL SELECT 'received_tracks', 'fk_received_tracks_track', 'tracks', 'CASCADE'
 ) e
 LEFT JOIN information_schema.referential_constraints r
        ON r.constraint_schema = DATABASE()
@@ -102,7 +106,7 @@ LEFT JOIN information_schema.referential_constraints r
 -- 문제가 있는 행을 먼저 보여준다
 ORDER BY BINARY status = BINARY 'OK', tbl, name;
 
--- 5) Flyway 적용 이력 — V8까지 success=1 이어야 한다.
+-- 5) Flyway 적용 이력 — V9까지 success=1 이어야 한다.
 SELECT version, description, success, installed_on
 FROM flyway_schema_history
 ORDER BY installed_rank;
