@@ -5,11 +5,13 @@ import com.example.musing_BE.common.exception.ErrorCode;
 import com.example.musing_BE.common.time.RecordDateProvider;
 import com.example.musing_BE.diary.dto.TrackDto;
 import com.example.musing_BE.diary.repository.DiaryRepository;
+import com.example.musing_BE.recommendation.domain.ScoringWeights;
 import com.example.musing_BE.recommendation.dto.CandidateTrack;
 import com.example.musing_BE.recommendation.dto.DailyRecommendationResponse;
 import com.example.musing_BE.recommendation.dto.RecommendationRequest;
 import com.example.musing_BE.recommendation.entity.DailyRecommendation;
 import com.example.musing_BE.recommendation.repository.DailyRecommendationRepository;
+import com.example.musing_BE.recommendation.repository.ReceivedTrackRepository;
 import com.example.musing_BE.security.CurrentUserProvider;
 import com.example.musing_BE.track.entity.Track;
 import com.example.musing_BE.track.repository.TrackRepository;
@@ -29,6 +31,7 @@ import java.util.Set;
  *   <li>다시 뽑기도 하루 한 번. 이미 뽑았으면 그 결과를 그대로 돌려준다.</li>
  *   <li>곡을 고르지 못하면(후보 없음) 아무것도 남기지 않는다. 다시 시도해도 횟수가 줄지 않는다.</li>
  *   <li>기록을 지우면 곡 칸만 비워 다시 받을 수 있게 하고, 다시 뽑기 사용 여부는 남긴다.</li>
+ *   <li>받은 곡은 따로 적어 두어, 지우고 다시 받아도 같은 곡이 나오지 않는다.</li>
  * </ul>
  */
 @Service
@@ -39,6 +42,8 @@ public class DailyRecommendationService {
     static final String REROLL_SALT = "reroll";
 
     private final DailyRecommendationRepository dailyRecommendationRepository;
+    private final ReceivedTrackRepository receivedTrackRepository;
+    private final ScoringWeights weights;
     private final DiaryRepository diaryRepository;
     private final TrackRepository trackRepository;
     private final TrackResolver trackResolver;
@@ -132,10 +137,14 @@ public class DailyRecommendationService {
     private CandidateTrack pickOrThrow(Long userId, LocalDate date, RecommendationRequest req,
                                        Set<Long> excludeIds, String salt) {
         TrackDto seed = req.myTrack();
-        return recommendationService.pick(userId, req.mood(), req.weather(), date,
+        CandidateTrack picked = recommendationService.pick(userId, req.mood(), req.weather(), date,
                         seed == null ? null : seed.name(),
                         seed == null ? null : seed.artist(),
-                        excludeIds, salt)
+                        req.tasteOrNone(), excludeIds, salt)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE));
+        // 일기를 지우면 추천 상태의 곡 칸은 비므로, 또 나오지 않게 할 곡은 따로 적어 둔다.
+        receivedTrackRepository.remember(userId, picked.id(), date);
+        receivedTrackRepository.forgetBefore(userId, date.minusDays(weights.getExcludeRecentDays()));
+        return picked;
     }
 }

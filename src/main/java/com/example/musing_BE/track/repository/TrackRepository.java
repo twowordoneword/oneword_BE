@@ -10,7 +10,6 @@ import org.springframework.data.domain.Limit;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
@@ -48,7 +47,10 @@ public interface TrackRepository extends JpaRepository<Track, Long> {
      * 감정값 배치 대상 (§4) — <b>감정값이 없고 미리듣기가 있는 곡</b>.
      * 차트·설문·사용자 곡을 구분하지 않는다. 무료 할당량 보호를 위해 건수를 제한해 가져온다.
      *
-     * <p>해외 곡이 먼저다. seed가 해외 가수면 해외 곡만 후보가 되는데, 채워진 해외 곡이 적어
+     * <p>사용자가 나의 음악으로 고른 곡이 가장 먼저다. 늦게 들어온 곡이라 번호순으로는 늘 맨 뒤로
+     * 밀린다. 수집 배치가 먼저 넣어 둔 곡을 고른 경우도 있어 유입 경로와 일기를 함께 본다.
+     *
+     * <p>그다음은 해외 곡이다. seed가 해외 가수면 해외 곡만 후보가 되는데, 채워진 해외 곡이 적어
      * 같은 곡만 추천되기 때문이다. 한국 가수인지 모르는 곡은 한국 곡과 같은 차례에 둔다.
      */
     @Query("""
@@ -57,7 +59,11 @@ public interface TrackRepository extends JpaRepository<Track, Long> {
             from Track t
             where t.valence is null and t.previewUrl is not null
               and (t.featuresRetryAfter is null or t.featuresRetryAfter <= :now)
-            order by case when t.isKorean = false then 0 else 1 end, t.id asc
+            order by case when t.origin = com.example.musing_BE.track.domain.TrackOrigin.USER
+                            or exists (select 1 from DiaryTrack dt where dt.track = t
+                                       and dt.role = com.example.musing_BE.diary.domain.TrackRole.MY)
+                          then 0 else 1 end,
+                     case when t.isKorean = false then 0 else 1 end, t.id asc
             """)
     List<FeatureTarget> findFeaturePending(@Param("now") LocalDateTime now, Limit limit);
 
@@ -95,17 +101,4 @@ public interface TrackRepository extends JpaRepository<Track, Long> {
             """)
     int updateEnglish(@Param("name") String name, @Param("artist") String artist,
                       @Param("englishName") String englishName, @Param("englishArtist") String englishArtist);
-
-    /**
-     * 최근 N일 안에 이 사용자에게 추천된 곡 ID (§5.2).
-     * 판정 기준은 일기에 저장된 추천곡(role=RECOMMENDED)이다.
-     */
-    @Query("""
-            select dt.track.id from DiaryTrack dt
-            where dt.diary.user.id = :userId
-              and dt.role = com.example.musing_BE.diary.domain.TrackRole.RECOMMENDED
-              and dt.diary.diaryDate >= :since
-            """)
-    List<Long> findRecentlyRecommendedTrackIds(@Param("userId") Long userId,
-                                               @Param("since") LocalDate since);
 }
